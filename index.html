@@ -1,26 +1,1019 @@
 <!doctype html>
 <html lang="ja">
-  <head>
-    <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
-    />
-    <meta name="theme-color" content="#132536" />
-    <meta
-      name="description"
-      content="男子高校バレー部を何世代にもわたり育てる監督シミュレーションゲーム"
-    />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta
-      name="apple-mobile-web-app-status-bar-style"
-      content="black-translucent"
-    />
-    <title>継承のコート</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>COURT LEGACY ｜ 青凪高校 男子バレー部</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #07182e;
+      color: white;
+      font:
+        bold 16px "Yu Gothic",
+        sans-serif;
+    }
+    button {
+      font: inherit;
+      color: inherit;
+      border: none;
+      cursor: pointer;
+      background: none;
+      padding: 12px;
+      border-radius: 10px;
+      transition: 0.18s;
+    }
+    button:hover {
+      filter: brightness(1.1);
+      transform: translateY(-2px);
+    }
+    button:active {
+      transform: scale(0.97);
+    }
+    button:disabled {
+      opacity: 0.6;
+      pointer-events: none;
+    }
+    header,
+    nav,
+    .row,
+    .talk,
+    .line {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    header,
+    nav {
+      padding: 0 4vw;
+      height: 74px;
+      background: #091a32;
+    }
+    header {
+      border-bottom: 1px solid #ffffff25;
+    }
+    strong {
+      font: italic 1000 25px Arial;
+      letter-spacing: -1px;
+    }
+    em,
+    small,
+    .a {
+      color: #56e8db;
+    }
+    small {
+      font-size: 12px;
+      letter-spacing: 1.6px;
+    }
+    svg {
+      vertical-align: middle;
+      width: 26px;
+      height: 26px;
+    }
+    header svg {
+      width: 37px;
+      height: 37px;
+    }
+    .push {
+      margin-left: auto;
+    }
+    .hero {
+      height: calc(100svh - 156px);
+      min-height: 510px;
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      background:
+        linear-gradient(90deg, #031732ef, transparent 55%),
+        linear-gradient(0deg, #051630d9, transparent 35%),
+        url(gym.webp) 57% top/cover;
+    }
+    .info {
+      padding: 5vh 5vw;
+      text-shadow: 0 2px 8px #08193355;
+    }
+    .date {
+      font: italic 900 clamp(68px, 7vw, 112px) Arial;
+      letter-spacing: -5px;
+    }
+    .date span {
+      font: bold 21px sans-serif;
+      letter-spacing: 0;
+      margin: 0 10px;
+    }
+    .next {
+      margin-top: 4vh;
+      border-left: 4px solid #45ecda;
+      padding: 3px 16px;
+      background: linear-gradient(90deg, #0d223ad4, transparent);
+      width: 320px;
+    }
+    h2,
+    h3,
+    p {
+      margin: 8px 0;
+    }
+    p {
+      line-height: 1.65;
+    }
+    b {
+      color: #ffdd63;
+    }
+    .line {
+      position: absolute;
+      bottom: 5%;
+      left: 5%;
+      right: 5%;
+      justify-content: space-between;
+    }
+    .talk {
+      background: #081d37ed;
+      padding: 12px 22px 12px 12px;
+      border: 1px solid #ffffff44;
+      text-align: left;
+      border-radius: 16px;
+      max-width: 65%;
+      box-shadow: 0 6px 20px #00152b40;
+    }
+    .face {
+      display: inline-block;
+      flex: none;
+      width: 68px;
+      height: 68px;
+      background: url(team.webp) 0 0/300%;
+      border-radius: 50%;
+      border: 2px solid white;
+    }
+    .go {
+      background: linear-gradient(110deg, #ffe878, #ffbb30);
+      color: #11233d;
+      font-size: 21px;
+      padding: 18px 32px;
+      box-shadow: 0 4px #bf7213;
+      letter-spacing: 1px;
+    }
+    .go i {
+      padding-left: 18px;
+    }
+    nav {
+      height: 82px;
+      background: #f7fbff;
+      color: #13294a;
+      justify-content: space-evenly;
+      gap: 0;
+    }
+    nav button {
+      width: 19%;
+      border-radius: 0;
+      border-right: 1px solid #d7e1ed;
+    }
+    nav button:last-child {
+      border: none;
+    }
+    nav svg {
+      margin-right: 12px;
+      color: #117b88;
+    }
+    nav button:hover {
+      background: #d0f8f5;
+    }
+    dialog {
+      background: #102845;
+      color: white;
+      border: 1px solid #ffffff42;
+      padding: 24px;
+      border-radius: 20px;
+      width: min(94vw, 660px);
+      max-height: 94svh;
+      animation: open 0.25s;
+    }
+    dialog::backdrop {
+      background: #001124b8;
+      backdrop-filter: blur(6px);
+    }
+    @keyframes open {
+      from {
+        opacity: 0;
+        transform: translateY(18px);
+      }
+    }
+    .opt {
+      background: #203d5b;
+      margin-top: 9px;
+      text-align: left;
+      width: 100%;
+      border: 1px solid #ffffff14;
+    }
+    .opt:hover {
+      background: #285476;
+    }
+    .close {
+      font-size: 23px;
+    }
+    .big {
+      width: 132px;
+      height: 132px;
+    }
+    meter {
+      width: 100%;
+      height: 20px;
+      accent-color: cyan;
+    }
+    canvas {
+      width: 100%;
+      display: block;
+      border-radius: 12px;
+      margin-top: 10px;
+      max-height: 50svh;
+      object-fit: contain;
+    }
+    .score {
+      font: italic 900 32px Arial;
+      white-space: nowrap;
+    }
+    .cmd {
+      display: flex;
+      gap: 6px;
+    }
+    .cmd button {
+      text-align: center;
+      padding: 14px 3px;
+    }
+    .cmd small {
+      letter-spacing: 0;
+      display: block;
+      margin-top: 5px;
+    }
+    .dust {
+      position: absolute;
+      z-index: -1;
+      background: #ffecc4;
+      border-radius: 100%;
+      width: 4px;
+      height: 4px;
+      animation: float 7s linear infinite;
+      box-shadow: 0 0 8px #ffd796;
+    }
+    @keyframes float {
+      from {
+        transform: translate(0, 20vh);
+        opacity: 0;
+      }
+      50% {
+        opacity: 0.9;
+      }
+      to {
+        transform: translate(8vw, -30vh);
+        opacity: 0;
+      }
+    }
+    @media (max-width: 720px) {
+      header {
+        height: 60px;
+        gap: 7px;
+        font-size: 13px;
+      }
+      strong {
+        font-size: 17px;
+      }
+      header svg {
+        width: 26px;
+      }
+      .hide {
+        display: none;
+      }
+      .hero {
+        height: calc(100svh - 132px);
+        min-height: 580px;
+        background-position: 64% top;
+        background-size:
+          cover,
+          cover,
+          auto 77%;
+        background-repeat: no-repeat;
+        background-color: #091c34;
+        background-image:
+          linear-gradient(
+            180deg,
+            #041a3540,
+            transparent 28%,
+            transparent 45%,
+            #091c34 77%
+          ),
+          linear-gradient(90deg, #03152e88, transparent 60%), url(gym.webp);
+      }
+      .info {
+        padding: 18px 5%;
+      }
+      .date {
+        font-size: 48px;
+        letter-spacing: -2px;
+      }
+      .date span {
+        font-size: 14px;
+        margin: 0 3px;
+      }
+      .next {
+        position: absolute;
+        bottom: 181px;
+        margin: 0;
+        font-size: 13px;
+      }
+      .next h2 {
+        font-size: 18px;
+      }
+      .line {
+        bottom: 14px;
+        display: grid;
+        gap: 10px;
+      }
+      .talk,
+      .go {
+        max-width: none;
+        width: 100%;
+        padding: 10px;
+        font-size: 14px;
+      }
+      .talk {
+        min-height: 80px;
+        gap: 10px;
+      }
+      .go {
+        font-size: 18px;
+        padding: 13px;
+      }
+      .face:not(.big) {
+        width: 50px;
+        height: 50px;
+      }
+      nav {
+        height: 72px;
+        padding: 0;
+      }
+      nav button {
+        font-size: 12px;
+        padding: 5px 0;
+        width: 20%;
+      }
+      nav svg {
+        display: block;
+        margin: 0 auto 4px;
+      }
+      dialog {
+        padding: 14px;
+        font-size: 14px;
+        width: 97vw;
+      }
+      .row {
+        gap: 8px;
+      }
+      .cmd button {
+        font-size: 14px;
+      }
+      .cmd small {
+        font-size: 10px;
+      }
+      .score {
+        font-size: 24px;
+      }
+      .big {
+        width: 94px;
+        height: 94px;
+      }
+      h2 {
+        font-size: 20px;
+      }
+    }
+  </style>
+  <header>
+    <svg viewBox="0 0 40 40" fill="#56e8db" stroke="#091a32" stroke-width="2">
+      <circle cx="20" cy="20" r="19" />
+      <path
+        fill="none"
+        d="M9 5Q23 8 20 20Q14 29 2 26M20 20Q34 19 36 30M17 2Q28 7 27 20M6 33Q20 35 27 21M32 35Q28 29 24 28M2 20Q12 20 17 12"
+      /></svg
+    ><strong>COURT <em>LEGACY</em></strong>
+    <div class="push">
+      青凪高校 <span class="hide">男子バレー部　｜　千葉県</span>
+    </div>
+    <button onclick="historyView()" aria-label="記録">☰</button>
+  </header>
+  <main></main>
+  <nav></nav>
+  <dialog></dialog>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      box = $("dialog"),
+      names = [
+        "桐生 蓮",
+        "朝倉 湊",
+        "岩瀬 岳",
+        "小野 陽太",
+        "水野 律",
+        "春日 翔",
+        "新田 慧",
+        "榎本 凪",
+        "安西 陸",
+      ],
+      pos = ["OH", "S", "MB", "L", "OP", "MB", "S", "OH", "MB"],
+      nums = [4, 11, 3, 2, 7, 6, 8, 9, 10],
+      skills = ["攻撃", "守備", "連携"],
+      initial = [
+        [81, 54, 60],
+        [49, 59, 77],
+        [69, 70, 51],
+        [32, 83, 63],
+        [73, 44, 54],
+        [59, 62, 61],
+        [43, 57, 67],
+        [54, 62, 45],
+        [57, 58, 47],
+      ];
+    let s = {
+        day: 0,
+        energy: 88,
+        stats: initial,
+        log: [],
+        match: null,
+        msg: "監督、今年こそ県大会に行きましょう！",
+        who: 0,
+      },
+      key = "aonagi-preview-01",
+      saved = true;
+    try {
+      s = JSON.parse(localStorage.getItem(key)) || s;
+    } catch {}
+    function save() {
+      try {
+        localStorage.setItem(key, JSON.stringify(s));
+      } catch {
+        saved = false;
+      }
+    }
+    function face(i, b = "") {
+      return `<span class="face ${b}" style="background-position:${(i % 3) * 50}% ${Math.floor(i / 3) * 50}%"></span>`;
+    }
+    function show(title, html, wide = false) {
+      box.style.maxWidth = wide ? "920px" : "660px";
+      box.style.width = wide ? "97vw" : "";
+      box.innerHTML =
+        `<div class="row"><h2>${title}</h2><button class="push close" aria-label="閉じる" onclick="if(s.event==null)box.close()">×</button></div>` +
+        html;
+      box.querySelector(".close").hidden = s.event != null;
+      if (!box.open) box.showModal();
+      box.scrollTop = 0;
+    }
+    function btn(label, action) {
+      return `<button class="opt" onclick="${action}">${label}</button>`;
+    }
+    const rival = () =>
+        ["白浜工業", "東雲学園", "海城大附属"][s.log.length % 3],
+      left = () => s.log.length * 7 + 5 - s.day;
+    function home() {
+      save();
+      let d = new Date(2026, 3, 6 + s.day);
+      $("main").innerHTML =
+        `<div class="hero"><div class="info"><small>監督 ${Math.floor(s.day / 365) + 1}年目　 /　放課後</small><div class="date">${d.getMonth() + 1}<span>月</span>${d.getDate()}<span>日 （${"日月火水木金土"[d.getDay()]}）</span></div><div>チーム体力　<b>${s.energy}</b> / 100</div><div class="next"><small>NEXT MATCH　 /　${left() ? "あと " + left() + " 日" : "本日"}</small><h2>練習試合　<span style="font-size:15px">vs ${rival()}</span></h2></div></div><div class="line"><button class="talk" onclick="player(${s.who})">${face(s.who)}<div><small>${names[s.who]}　${pos[s.who]}</small><p>${s.msg}</p></div></button><button class="go" onclick="practice()">${left() ? "今日の練習" : "試合へ"} <i>❯❯</i></button></div></div>`;
+      for (let i = 0; i < 32; i++)
+        $(".hero").insertAdjacentHTML(
+          "beforeend",
+          `<i class="dust" style="left:${Math.random() * 90}%;top:${Math.random() * 100}%;animation-delay:-${Math.random() * 7}s"></i>`,
+        );
+    }
+    $("nav").innerHTML = ["部員名簿", "練習", "試合", "新入生", "戦績"]
+      .map(
+        (n, i) =>
+          `<button onclick="${["roster()", "practice()", "game()", "roster(6)", "historyView()"][i]}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="${["M3 21v-3q0-5 6-5t6 5v3M9 3a4 4 0 1 0 .01 0M16 4q6 3 0 7M18 14q4 0 4 6", "M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12", "M6 3h12v5q0 7-6 7T6 8zM6 5H2q0 7 5 7M18 5h4q0 7-5 7M12 15v5M7 21h10", "M2 9l10-5 10 5-10 5zM6 12v5q6 5 12 0v-5M22 9v7", "M4 20V9h4v11zM10 20V3h4v17zM16 20v-7h4v7z"][i]}"/></svg>${n}</button>`,
+      )
+      .join("");
+    function roster(start = 0) {
+      show(
+        start ? "春の新入生　3名" : "部員名簿　9名",
+        names
+          .map((n, i) =>
+            i < start
+              ? ""
+              : btn(
+                  `<div class="row">${face(i)}<div><small>${3 - Math.floor(i / 3)}年　${pos[i]}　#${nums[i]}</small><p>${n}</p></div><b class="push">${[182, 177, 191, 165, 180, 187, 172, 175, 189][i]} cm　›</b></div>`,
+                  "player(" + i + ")",
+                ),
+          )
+          .join(""),
+      );
+    }
+    function player(i) {
+      show(
+        "選手プロフィール",
+        `<div class="row">${face(i, "big")}<div><small>#${nums[i]}　${pos[i]}</small><h2>${names[i]}</h2>${["勝負強い主将", "速攻が得意な司令塔", "無口な守護神", "チームの太陽", "負けず嫌いの左利き", "ネット際の読みが武器", "研究熱心な新人", "守備から流れを変える", "高さが光る原石"][i]}</div></div>` +
+          skills
+            .map(
+              (k, j) =>
+                `<p>${k}　<b>${s.stats[i][j]}</b><meter max="100" value="${s.stats[i][j]}"></meter></p>`,
+            )
+            .join("") +
+          btn("部員名簿へ", "roster()"),
+      );
+    }
+    function historyView() {
+      show(
+        "練習試合の戦績",
+        `<p>${saved ? "このブラウザに自動保存" : "保存できません。この画面を閉じると進行状況が失われます。"}</p>` +
+          (s.log.length
+            ? s.log
+                .slice()
+                .reverse()
+                .map((x) => "<p>" + x + "</p>")
+                .join("")
+            : "まだ試合記録がありません。試合メニューから采配を体験できます。"),
+      );
+    }
+
+    const events = [
+      [
+        7,
+        "居残りの体育館",
+        "「監督、あと10本だけ、付き合ってもらえますか？」",
+        "クロスを打ち分ける",
+        "サーブを受ける",
+      ],
+      [
+        1,
+        "合わないテンポ",
+        "「速攻、あと半歩なんです。明日も合わせたいです」",
+        "自分で決める練習もする",
+        "仲間を呼んで息を合わせる",
+      ],
+      [
+        3,
+        "床すれすれの一本",
+        "「拾った後の一本、どうつなぎます？」",
+        "二段トスを上げる",
+        "まずは拾える範囲を広げる",
+      ],
+      [
+        8,
+        "初めての紅白戦",
+        "「先輩、僕も前衛に入っていいですか？」",
+        "高い打点を生かす",
+        "ブロックの位置を教える",
+      ],
+      [
+        0,
+        "主将の悩み",
+        "「最後の一本、俺が打つって読まれてますよね」",
+        "高いブロックを抜く",
+        "おとりに回る動きを試す",
+      ],
+      [
+        5,
+        "声が届かない",
+        "「隣のコートの声に負けちゃいますね」",
+        "声でトスを呼び込む",
+        "サインを決める",
+      ],
+    ];
+    function practice() {
+      if (!left()) return game();
+      show(
+        "今日の練習",
+        "<p>チーム体力　" +
+          s.energy +
+          " / 100</p>" +
+          ["スパイク練習", "レシーブ練習", "コンビ練習", "休養"]
+            .map((n, j) =>
+              btn(
+                n +
+                  "　<small>" +
+                  (j === 3 ? "体力 ＋30" : skills[j] + " ＋2　体力 −12") +
+                  "</small>",
+                "train(" + j + ")",
+              ),
+            )
+            .join("") +
+          (s.energy < 12
+            ? "<p>疲れがたまっています。今日は休みましょう。</p>"
+            : ""),
+      );
+      if (s.energy < 12)
+        box.querySelectorAll(".opt").forEach((x, i) => (x.disabled = i < 3));
+    }
+    function train(j) {
+      s.energy = Math.min(100, s.energy + (j === 3 ? 30 : -12));
+      if (j < 3) s.stats.forEach((a) => (a[j] = Math.min(100, a[j] + 2)));
+      s.day++;
+      s.msg =
+        j === 3
+          ? "しっかり休んで、体力を回復した！"
+          : skills[j] +
+            "の練習を終えた。チーム全員の" +
+            skills[j] +
+            "が上達した！";
+      if (s.day % 3 === 1) s.event = Math.floor(s.day / 3) % events.length;
+      home();
+      if (s.event != null) story();
+      else box.close();
+    }
+    function story() {
+      let [i, t, q, a, b] = events[s.event];
+      show(
+        t,
+        `<div class="row">${face(i, "big")}<div><small>${names[i]}</small><p>${q}</p></div></div>` +
+          btn(a, "choose(0)") +
+          btn(b, "choose(" + [1, 2, 1, 1, 2, 2][s.event] + ")"),
+      );
+    }
+    function choose(j) {
+      let i = events[s.event][0];
+      s.stats[i][j] = Math.min(100, s.stats[i][j] + 4);
+      s.who = i;
+      s.msg =
+        names[i] + "の" + skills[j] + "が " + s.stats[i][j] + " になった！";
+      s.event = null;
+      box.close();
+      home();
+    }
+    let busy = false,
+      frame;
+    box.oncancel = (e) => {
+      if (busy || s.event != null) e.preventDefault();
+    };
+    box.onclose = () => {
+      cancelAnimationFrame(frame);
+    };
+    const tactics = ["レフト強打", "中央速攻", "フェイント"];
+    function game() {
+      let demo = left() > 0,
+        m = demo
+          ? { a: 23, b: 23, n: 0 }
+          : (s.match ??= { a: 23, b: 23, n: 0 });
+      show(
+        demo ? "采配体験　／　練習試合" : "練習試合　／　最終セット",
+        `<div class="row" style="justify-content:center">青凪 <b class="score"></b> ${rival()}</div><canvas width="1100" height="570"></canvas><p id="report"></p><div class="cmd"></div>`,
+        true,
+      );
+      const ctx = $("canvas").getContext("2d"),
+        report = $("#report"),
+        buttons = $(".cmd");
+      let start = performance.now(),
+        move = 0,
+        win = false,
+        pick = 0;
+      function prompt(last = "") {
+        $(".score").textContent = m.a + "  –  " + m.b;
+        let block = m.n % 3;
+        report.innerHTML =
+          last +
+          " <small>" +
+          [
+            "相手はレフトを警戒。中央に隙がある。",
+            "中央にブロックが寄っている。奥が空いた。",
+            "守備が前進。強打のチャンス！",
+          ][block] +
+          "</small>";
+        buttons.innerHTML = tactics
+          .map((t, j) =>
+            btn(
+              t +
+                "<small>" +
+                names[[0, 5, 1][j]] +
+                " ・ " +
+                skills[[0, 2, 2][j]] +
+                "</small>",
+              "",
+            ),
+          )
+          .join("");
+        Array.from(buttons.children).forEach(
+          (el, j) =>
+            (el.onclick = () => {
+              if (busy) return;
+              pick = j;
+              let power = s.stats[[0, 5, 1][j]][[0, 2, 2][j]];
+              win =
+                Math.random() <
+                Math.min(
+                  0.89,
+                  0.46 +
+                    (power - 60) * 0.006 +
+                    (s.energy - 50) * 0.002 +
+                    (j === (block + 1) % 3 ? 0.22 : j === block ? -0.19 : 0),
+                );
+              move = performance.now();
+              busy = true;
+              box
+                .querySelectorAll("button")
+                .forEach((b) => (b.disabled = true));
+              report.textContent =
+                names[[0, 5, 1][j]] + "、" + tactics[j] + "！";
+            }),
+        );
+      }
+      function point() {
+        busy = false;
+        move = 0;
+        m.n++;
+        if (win) m.a++;
+        else m.b++;
+        box.querySelectorAll("button").forEach((b) => (b.disabled = false));
+        if (Math.max(m.a, m.b) >= 25 && Math.abs(m.a - m.b) >= 2) {
+          let result =
+            (win ? "勝利" : "敗北") +
+            "　" +
+            m.a +
+            " − " +
+            m.b +
+            "　対 " +
+            rival();
+          if (!demo) {
+            s.log.push(result);
+            s.day++;
+            s.energy = Math.max(0, s.energy - 15);
+            s.match = null;
+            s.msg = result;
+            s.who = 0;
+            home();
+          }
+          $(".score").textContent = m.a + " – " + m.b;
+          report.textContent =
+            result + (demo ? "（体験版のため戦績には残りません）" : "");
+          buttons.innerHTML =
+            (demo ? btn("再挑戦", "cancelAnimationFrame(frame);game()") : "") +
+            btn("体育館へ", "box.close()");
+          return;
+        }
+        if (!demo) save();
+        prompt(win ? "青凪、得点！" : "ブロックに阻まれた！");
+      }
+      prompt(demo ? "体験モード" : "最終セット");
+      function loop(now) {
+        if (!box.open || !$("canvas")) return;
+        let t = move ? (now - move) / 1000 : 0;
+        if (t > 2.15) {
+          point();
+          t = 0;
+        }
+        draw(ctx, (now - start) / 1000, t, pick, win);
+        frame = requestAnimationFrame(loop);
+      }
+      frame = requestAnimationFrame(loop);
+    }
+    function draw(c, time, t, pick, win) {
+      function path(points, col, w = 0) {
+        c.beginPath();
+        points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+        if (w) {
+          c.strokeStyle = col;
+          c.lineWidth = w;
+          c.stroke();
+        } else {
+          c.fillStyle = col;
+          c.fill();
+        }
+      }
+      function oval(x, y, r, h, color) {
+        c.beginPath();
+        c.ellipse(x, y, r, h, 0, 0, Math.PI * 2);
+        c.fillStyle = color;
+        c.fill();
+      }
+      const white = "#fffbea",
+        ink = "#13243d",
+        court = (x, y) => [550 + x * (0.78 + 0.22 * y), 101 + 408 * y],
+        ln = (a, b, d, e) => path([court(a, b), court(d, e)], white, 4);
+      c.lineCap = "round";
+      c.fillStyle = "#158886";
+      c.fillRect(0, 0, 1100, 570);
+      for (let i = 0; i < 20; i++)
+        path(
+          [
+            court(-474, i / 20),
+            court(474, i / 20),
+            court(474, (i + 1) / 20),
+            court(-474, (i + 1) / 20),
+          ],
+          i % 2 ? "#efa062" : "#f3a767",
+        );
+      for (let x of [-474, -158, 0, 158, 474]) ln(x, 0, x, 1);
+      ln(-474, 0, 474, 0);
+      ln(-474, 1, 474, 1);
+      for (let i = 0; i < 8; i++)
+        path(
+          [
+            [550, 9 + i * 13],
+            [550, 422 + i * 13],
+          ],
+          "#182c48aa",
+          i === 0 ? 7 : 2,
+        );
+      path(
+        [
+          [549, 9],
+          [549, 422],
+        ],
+        white,
+        5,
+      );
+      path(
+        [
+          [550, 418],
+          [550, 530],
+        ],
+        ink,
+        16,
+      );
+      path(
+        [
+          [550, 418],
+          [550, 530],
+        ],
+        "#2f66ac",
+        11,
+      );
+      const hit = [0, 5, 1][pick],
+        depth = [0.26, 0.79, 0.51][pick],
+        jump = (at, len) =>
+          Math.max(
+            0,
+            Math.sin(Math.PI * Math.min(1, Math.max(0, (t - at) / len))),
+          );
+      let players = [];
+      for (let side of [-1, 1])
+        for (let i = 0; i < 6; i++) {
+          let y = [0.26, 0.51, 0.26, 0.79, 0.52, 0.79][i],
+            front = [0, 1, 5].includes(i),
+            a = front ? 90 : 342;
+          let k =
+            side < 0
+              ? i === hit
+                ? jump(0.89, 0.78)
+                : i === 1
+                  ? jump(0.51, 0.46)
+                  : 0
+              : front && Math.abs(y - depth) < 0.28
+                ? jump(1.05, 0.73)
+                : 0;
+          let run = t ? Math.sin((Math.PI * t) / 2.16) : 0;
+          if (front) a -= run * 35;
+          else a -= run * 47;
+          let [x, v] = court(side * a, y);
+          x += Math.sin(time * 3 + i) * 3 + run * side * (i % 2 ? 16 : -16);
+          oval(x, v, 34, 9, "#542b3040");
+          players.push({ x, v, y, k, side, i });
+        }
+      players
+        .sort((a, b) => a.v - b.v)
+        .forEach(({ x, v, y, k, side, i }) => {
+          c.save();
+          c.translate(x, v - k * 94);
+          c.scale(-side * (0.83 + y * 0.27), 0.83 + y * 0.27);
+          let skin = "#ffce9e",
+            shirt = i === 3 ? "#f9ce43" : side < 0 ? "#16386d" : "#b22d49",
+            hair = [
+              "#1a1c30",
+              "#854529",
+              "#32252a",
+              "#f0b14b",
+              "#253455",
+              "#b55728",
+            ][i],
+            bounce = Math.sin(time * 5 + i) * 2,
+            step = Math.sin(time * 16 + i) * (t ? 8 : 1);
+          for (let j of [-1, 1]) {
+            path(
+              [
+                [j * 10, -29],
+                [j * 14 + step * j * 0.55, -17],
+                [j * 17 + j * step, -7],
+              ],
+              ink,
+              13,
+            );
+            oval(j * (17 + step) + 4, -5, 12, 6, white);
+          }
+          c.translate(0, bounce);
+          for (let j of [-1, 1]) {
+            let arm = [
+              [j * 17, -48],
+              [j * 29, -35 - k * 39],
+              [j * 37 + 9, -27 - k * 95],
+            ];
+            path(arm, ink, 15);
+            path(arm, skin, 10);
+            oval(...arm[2], 7, 7, skin);
+          }
+          path(
+            [
+              [-19, -56],
+              [19, -56],
+              [22, -20],
+              [-22, -20],
+            ],
+            ink,
+          );
+          path(
+            [
+              [-17, -54],
+              [17, -54],
+              [18, -26],
+              [-18, -26],
+            ],
+            shirt,
+          );
+          c.fillStyle = i === 3 ? ink : white;
+          c.font = "bold 20px Arial";
+          c.textAlign = "center";
+          c.fillText(side < 0 ? nums[i] : i + 1, 0, -31);
+          oval(0, -77, 32, 30, ink);
+          oval(1, -75, 29, 26, skin);
+          oval(-2, -88, 31, 20, hair);
+          path(
+            [
+              [-32, -85],
+              [-36, -108],
+              [-21, -102],
+              [-14, -115],
+              [-6, -106],
+              [12, -114],
+              [11, -103],
+              [32, -103],
+              [26, -86],
+              [31, -78],
+              [17, -87],
+              [10, -78],
+              [6, -89],
+              [-10, -78],
+              [-8, -89],
+              [-26, -68],
+            ],
+            hair,
+          );
+          for (let j of [-1, 1]) {
+            oval(7 + j * 12, -72, 4, 7, ink);
+            oval(8 + j * 12, -75, 1.5, 2, white);
+            path(
+              [
+                [6 + j * 7, -79],
+                [6 + j * 16, -83],
+              ],
+              ink,
+              3,
+            );
+          }
+          path(
+            [
+              [5, -59],
+              [12, -60],
+            ],
+            ink,
+            2,
+          );
+          c.restore();
+        });
+      let pts = [
+        [0, 290, 364],
+        [0.69, 505, 184],
+        [1.3, 536, 101 + 408 * depth - 192],
+        [1.54, 565, 101 + 408 * depth - 173],
+        [2.03, win ? 875 : 386, win ? 401 : 345],
+      ];
+      let i = Math.max(
+          1,
+          pts.findIndex((p) => p[0] >= Math.min(t, 2.03)),
+        ),
+        [t0, x, y] = pts[i - 1],
+        [t1, X, Y] = pts[i],
+        r = Math.min(1, (t - t0) / (t1 - t0));
+      c.save();
+      c.translate(
+        x + (X - x) * r,
+        Math.max(
+          19,
+          y + (Y - y) * r - Math.sin(Math.PI * r) * [0, 145, 68, 14, 35][i],
+        ),
+      );
+      c.rotate(time * 7);
+      oval(0, 0, 20, 20, ink);
+      oval(0, 0, 17, 17, "#ffdb35");
+      for (let j = 0; j < 3; j++) {
+        c.rotate(2.094);
+        path(
+          [
+            [0, 0],
+            [8, -5],
+            [10, -12],
+            [15, -7],
+            [13, 0],
+            [4, 5],
+          ],
+          "#1658bf",
+        );
+      }
+      c.restore();
+    }
+    home();
+    if (s.event != null) story();
+  </script>
 </html>
