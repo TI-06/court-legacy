@@ -7,11 +7,263 @@ const $ = (id) => document.getElementById(id),
   mix = (a, b, k) => a + (b - a) * k;
 const scene = new T.Scene(),
   behind = new T.PerspectiveCamera(43, 1, 0.12, 85),
-  gpu = new T.WebGLRenderer({
-    antialias: true,
-    canvas: $("court"),
-    powerPreference: "high-performance",
-  });
+  gpu = createDisplay();
+// Keep one simulation, camera and pose rig for both rendering paths.
+function createDisplay() {
+  let canvas = $("court"),
+    gl;
+  try {
+    gl = canvas.getContext("webgl2", {
+      antialias: true,
+      powerPreference: "high-performance",
+    });
+    if (gl)
+      return new T.WebGLRenderer({ antialias: true, context: gl, canvas });
+  } catch {
+    const fresh = canvas.cloneNode(false);
+    canvas.replaceWith(fresh);
+    canvas = fresh;
+  }
+  const c = canvas.getContext("2d", { alpha: false });
+  if (!c) {
+    $("error").hidden = false;
+    throw Error("Canvas unavailable");
+  }
+  document.body.classList.add("lite");
+  let ratio = 1;
+  return {
+    lite: true,
+    shadowMap: {},
+    setPixelRatio(r) {
+      ratio = Math.min(1.3, r);
+      this.setSize(innerWidth, innerHeight);
+    },
+    setSize(w, h) {
+      const W = Math.round(w * ratio),
+        H = Math.round(h * ratio);
+      if (canvas.width !== W || canvas.height !== H) {
+        canvas.width = W;
+        canvas.height = H;
+      }
+      c.setTransform(W / w, 0, 0, H / h, 0, 0);
+    },
+    render() {
+      paintLite(c);
+    },
+  };
+}
+function paintLite(c) {
+  const W = innerWidth,
+    H = innerHeight,
+    side = cam === lateral;
+  const point = (x, y, z) => screen(V(x, y, z)),
+    joint = (mesh, x = 0, y = 0, z = 0) =>
+      screen(V(x, y, z).applyMatrix4(mesh.matrixWorld));
+  const mid = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t)];
+  function line(a, b, color, w) {
+    c.beginPath();
+    c.moveTo(...a);
+    c.lineTo(...b);
+    c.lineWidth = w;
+    c.strokeStyle = color;
+    c.stroke();
+  }
+  function oval(a, w, h, color, stroke = 0) {
+    c.beginPath();
+    c.ellipse(...a, w, h, 0, 0, pi * 2);
+    if (stroke) {
+      c.lineWidth = stroke;
+      c.strokeStyle = color;
+      c.stroke();
+    } else {
+      c.fillStyle = color;
+      c.fill();
+    }
+  }
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  c.fillStyle = "#09677a";
+  c.fillRect(0, 0, W, H);
+  const im = parquet.image;
+  if (side && im?.width) {
+    const r = parquet.repeat,
+      o = parquet.offset;
+    c.drawImage(
+      im,
+      (-o.x * W) / r.x,
+      ((r.y + o.y - 1) * H) / r.y,
+      W / r.x,
+      H / r.y,
+    );
+  } else {
+    if (im?.width)
+      c.drawImage(im, 0, 0, im.width, im.height * 0.29, 0, 0, W, H * 0.23);
+    c.beginPath();
+    for (let [x, z] of [
+      [-4.5, -9],
+      [4.5, -9],
+      [4.5, 9],
+      [-4.5, 9],
+    ])
+      c.lineTo(...point(x, 0, z));
+    c.closePath();
+    c.fillStyle = "#f29650";
+    c.fill();
+    c.strokeStyle = "white";
+    c.lineWidth = 2;
+    c.stroke();
+    for (let z of [-3, 0, 3])
+      line(point(-4.5, 0, z), point(4.5, 0, z), "white", 2);
+  }
+  const visible = people
+    .filter((p) => p.r.visible)
+    .sort((a, b) => (side ? a.x - b.x : a.z - b.z));
+  for (const p of visible) {
+    p.r.updateMatrixWorld(true);
+    const g = point(p.x, 0, p.z),
+      u = Math.max(7, Math.abs(g[1] - point(p.x, 1, p.z)[1]));
+    oval(g, u * 0.55, u * 0.16, "#11132d45");
+  }
+  const ballPos = ball.position;
+  oval(point(ballPos.x, 0, ballPos.z), 6, 2.5, "#11132d55");
+  for (const ring of [
+    select,
+    outer,
+    redring,
+    aim,
+    aimCore,
+    target,
+    timer,
+    tipTarget,
+    tipCenter,
+  ]) {
+    if (!ring.visible) continue;
+    const { x, y, z } = ring.position,
+      R = ring.geometry.parameters,
+      r = R.outerRadius * ring.scale.x;
+    const g = point(x, y, z),
+      edge = side ? point(x, y, z + r) : point(x + r, y, z);
+    const w = Math.max(2, Math.abs(g[0] - edge[0]));
+    oval(
+      g,
+      w,
+      w * (side ? 0.36 : 0.45),
+      "#" + ring.material.color.getHexString(),
+      Math.max(1, w * (1 - R.innerRadius / R.outerRadius)),
+    );
+  }
+  function netting() {
+    const pos = (x, y) => point(x, y, 0);
+    if (!side) {
+      for (let i = -20; i <= 20; i++)
+        line(pos(i * 0.25, 1.45), pos(i * 0.25, 2.4), "#03163355", 0.8);
+      for (let y = 1.45; y < 2.4; y += 0.15)
+        line(pos(-5, y), pos(5, y), "#03163355", 0.8);
+    }
+    for (const x of [-5.2, 5.2]) {
+      line(pos(x, 0), pos(x, 2.52), "#142757", 8);
+      line(pos(x, 0), pos(x, 2.5), "#1860c6", 5);
+      line(pos(x, 2.4), pos(x, 3.2), "white", 2);
+      for (let k = 0; k < 4; k++)
+        line(pos(x, 2.4 + k * 0.2), pos(x, 2.49 + k * 0.2), "#ef2444", 2);
+    }
+    line(pos(-5.2, 2.43), pos(5.2, 2.43), "#10254266", 4);
+    line(pos(-5.2, 2.43), pos(5.2, 2.43), "#fff", 2);
+  }
+  function player(p) {
+    const anchor = point(p.x, 0, p.z),
+      u = Math.max(9, Math.abs(anchor[1] - point(p.x, 1, p.z)[1]) * p.height);
+    const ink = "#091536",
+      shirt = p.s > 0 ? "#164bb3" : "#cc2032",
+      stripe = p.s > 0 ? "#70f1ff" : "#ffba70",
+      skin = "#" + skinTones[who(p).id].toString(16);
+    const hip = joint(p.r),
+      chest = joint(p.body, 0, 0.46),
+      face = joint(p.body, 0, 0.738, -0.031);
+    const limb = (a, b, color, w) => {
+      line(a, b, ink, u * w + 1.25);
+      line(a, b, color, u * w);
+    };
+    for (const { thigh, shin, foot } of p.legs) {
+      const a = joint(thigh),
+        k = joint(shin),
+        f = joint(foot),
+        tip = joint(foot, 0, 0, -0.16);
+      limb(a, k, skin, 0.14);
+      line(a, mid(a, k, 0.48), ink, u * 0.22);
+      line(mid(a, k, 0.44), mid(a, k, 0.48), stripe, u * 0.17);
+      limb(k, f, skin, 0.102);
+      line(mid(k, f, 0.63), f, "#f5faff", u * 0.112);
+      line(mid(a, k, 0.91), mid(k, f, 0.08), ink, u * 0.152);
+      limb(f, tip, "white", 0.116);
+      line(f, mid(f, tip, 0.39), shirt, u * 0.068);
+    }
+    const arm = ({ arm, fore, hand }) => {
+      const a = joint(arm),
+        e = joint(fore),
+        w = joint(hand);
+      limb(a, e, skin, 0.108);
+      limb(e, w, skin, 0.09);
+      line(w, joint(hand, 0, -0.093), skin, u * 0.103);
+      line(a, mid(a, e, 0.4), shirt, u * 0.165);
+      line(mid(a, e, 0.42), mid(a, e, 0.5), stripe, u * 0.133);
+    };
+    const near =
+      p.arms[0].arm.matrixWorld.elements[side ? 12 : 14] >
+      p.arms[1].arm.matrixWorld.elements[side ? 12 : 14]
+        ? 0
+        : 1;
+    arm(p.arms[1 - near]);
+    line(chest, face, skin, u * 0.183);
+    limb(hip, chest, shirt, 0.334);
+    line(mid(hip, chest, 0.16), chest, shirt, u * 0.386);
+    line(mid(hip, chest, 0.02), mid(hip, chest, 0.05), ink, u * 0.36);
+    const mark = mid(hip, chest, 0.62);
+    c.font = "bold " + Math.max(7, u * 0.251) + "px Arial";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillStyle = "white";
+    c.fillText([11, 2, 7, 3, 5, 1][p.n], ...mark);
+    const mat = p.portrait.material,
+      map = mat.map;
+    if (map?.image) {
+      c.save();
+      c.translate(...face);
+      c.rotate(-mat.rotation);
+      if (map.repeat.x < 0) c.scale(-1, 1);
+      c.drawImage(map.image, -u * 0.226, -u * 0.245, u * 0.452, u * 0.49);
+      c.restore();
+    } else {
+      oval(face, u * 0.15, u * 0.18, skin);
+      oval([face[0], face[1] - u * 0.12], u * 0.16, u * 0.09, ink);
+    }
+    arm(p.arms[near]);
+  }
+  if (side) netting();
+  for (const p of visible) if (side || p.z < 0) player(p);
+  if (!side) {
+    netting();
+    for (const p of visible) if (p.z >= 0) player(p);
+  }
+  const ballScreen = screen(ballPos),
+    radius = Math.max(4, H * 0.014);
+  c.save();
+  c.translate(...ballScreen);
+  c.rotate(ball.rotation.x);
+  oval([0, 0], radius, radius, "#ffe04d");
+  oval([0, 0], radius, radius, "#0b1840", 1.2);
+  for (let i = 0; i < 3; i++) {
+    c.rotate((2 * pi) / 3);
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.quadraticCurveTo(radius * 0.3, -radius * 0.6, 0, -radius * 0.85);
+    c.lineWidth = radius * 0.31;
+    c.strokeStyle = i === 0 ? "white" : "#174dbc";
+    c.stroke();
+  }
+  c.restore();
+}
+
 const lateral = new T.PerspectiveCamera(36, 1, 0.15, 90);
 let cam = lateral;
 scene.background = new T.Color(0x101a30);
@@ -110,77 +362,79 @@ function label(
     !bg,
   );
 }
-const floor = tex(2048, 3072, (c, w, h) => {
-  c.scale(102.4, 102.4);
-  c.translate(10, 15);
-  c.fillStyle = "#087e8e";
-  c.fillRect(-10, -15, 20, 30);
-  for (let i = -40; i < 40; i++)
-    for (let j = -6; j < 6; j++) {
-      let x = i * 0.25,
-        y = j * 3 + (i % 3);
-      c.fillStyle = "hsl(32,73%," + (64 + rand() * 7) + "%)";
-      c.fillRect(x, y, 0.25, 3);
-      c.fillStyle = "#784e3115";
-      c.fillRect(x, y, 0.008, 3);
-      c.fillRect(x, y, 0.25, 0.008);
-      for (let k = 0; k < 18; k++) {
-        c.fillStyle = rand() > 0.5 ? "#fff9cf14" : "#91501f0b";
-        c.fillRect(x + 0.249 * rand(), y, 0.004, rand() * 3);
+const floor = gpu.lite
+  ? null
+  : tex(2048, 3072, (c, w, h) => {
+      c.scale(102.4, 102.4);
+      c.translate(10, 15);
+      c.fillStyle = "#087e8e";
+      c.fillRect(-10, -15, 20, 30);
+      for (let i = -40; i < 40; i++)
+        for (let j = -6; j < 6; j++) {
+          let x = i * 0.25,
+            y = j * 3 + (i % 3);
+          c.fillStyle = "hsl(32,73%," + (64 + rand() * 7) + "%)";
+          c.fillRect(x, y, 0.25, 3);
+          c.fillStyle = "#784e3115";
+          c.fillRect(x, y, 0.008, 3);
+          c.fillRect(x, y, 0.25, 0.008);
+          for (let k = 0; k < 18; k++) {
+            c.fillStyle = rand() > 0.5 ? "#fff9cf14" : "#91501f0b";
+            c.fillRect(x + 0.249 * rand(), y, 0.004, rand() * 3);
+          }
+        }
+      c.fillStyle = "#007f8b";
+      for (let s of [-1, 1]) {
+        c.fillRect(-10, s * 9, 20, 6 * s);
+        c.fillRect(4.5 * s, -15, 6 * s, 30);
       }
-    }
-  c.fillStyle = "#007f8b";
-  for (let s of [-1, 1]) {
-    c.fillRect(-10, s * 9, 20, 6 * s);
-    c.fillRect(4.5 * s, -15, 6 * s, 30);
-  }
-  c.fillStyle = "#005e72";
-  for (let s of [-1, 1]) {
-    c.fillRect(-10, 12.3 * s, 20, 3 * s);
-    c.fillRect(7.5 * s, -15, 3 * s, 30);
-  }
-  c.fillStyle = "#ff833c38";
-  c.fillRect(-4.5, -3, 9, 6);
-  c.strokeStyle = "#fff";
-  c.lineWidth = 0.06;
-  c.strokeRect(-4.5, -9, 9, 18);
-  c.fillStyle = "#fff";
-  for (let y of [-3, 0, 3]) {
-    c.fillRect(-4.5, y - 0.03, 9, 0.06);
-    for (let s of [-1, 1])
-      for (let i = 0; i < 5; i++)
-        c.fillRect((4.7 + i * 0.35) * s, y - 0.03, 0.15 * s, 0.06);
-  }
-  for (let s of [-1, 1]) {
-    c.save();
-    c.translate(s * 5.55, 0);
-    c.rotate((-s * pi) / 2);
-    c.font = "italic 900 .58px Arial";
-    c.textAlign = "center";
-    c.fillStyle = "#a9f4ee";
-    c.fillText("COURT   /   LEGACY", 0, 0.2);
-    c.restore();
-    c.fillStyle = "#ffffff";
-    c.fillRect(4.5 * s, -9.36, 0.055, 0.18);
-    c.fillRect(4.5 * s, 9.18, 0.055, 0.18);
-  }
-  c.font = "italic 900 .82px Arial";
-  c.textAlign = "center";
-  c.fillStyle = "#c2f6f0";
-  c.fillText("C O U R T    L E G A C Y", 0, -10.25);
-  for (let x of [-7, -4, -2, 2, 4, 7])
-    for (let z of [-9, -3, 4, 10]) {
-      c.save();
-      c.translate(x, z);
-      c.scale(0.55, 3);
-      let a = c.createRadialGradient(0, 0, 0, 0, 0, 1.5);
-      a.addColorStop(0, "#ffffef4a");
-      a.addColorStop(1, "#ffffef00");
-      c.fillStyle = a;
-      c.fillRect(-1.5, -1.5, 3, 3);
-      c.restore();
-    }
-});
+      c.fillStyle = "#005e72";
+      for (let s of [-1, 1]) {
+        c.fillRect(-10, 12.3 * s, 20, 3 * s);
+        c.fillRect(7.5 * s, -15, 3 * s, 30);
+      }
+      c.fillStyle = "#ff833c38";
+      c.fillRect(-4.5, -3, 9, 6);
+      c.strokeStyle = "#fff";
+      c.lineWidth = 0.06;
+      c.strokeRect(-4.5, -9, 9, 18);
+      c.fillStyle = "#fff";
+      for (let y of [-3, 0, 3]) {
+        c.fillRect(-4.5, y - 0.03, 9, 0.06);
+        for (let s of [-1, 1])
+          for (let i = 0; i < 5; i++)
+            c.fillRect((4.7 + i * 0.35) * s, y - 0.03, 0.15 * s, 0.06);
+      }
+      for (let s of [-1, 1]) {
+        c.save();
+        c.translate(s * 5.55, 0);
+        c.rotate((-s * pi) / 2);
+        c.font = "italic 900 .58px Arial";
+        c.textAlign = "center";
+        c.fillStyle = "#a9f4ee";
+        c.fillText("COURT   /   LEGACY", 0, 0.2);
+        c.restore();
+        c.fillStyle = "#ffffff";
+        c.fillRect(4.5 * s, -9.36, 0.055, 0.18);
+        c.fillRect(4.5 * s, 9.18, 0.055, 0.18);
+      }
+      c.font = "italic 900 .82px Arial";
+      c.textAlign = "center";
+      c.fillStyle = "#c2f6f0";
+      c.fillText("C O U R T    L E G A C Y", 0, -10.25);
+      for (let x of [-7, -4, -2, 2, 4, 7])
+        for (let z of [-9, -3, 4, 10]) {
+          c.save();
+          c.translate(x, z);
+          c.scale(0.55, 3);
+          let a = c.createRadialGradient(0, 0, 0, 0, 0, 1.5);
+          a.addColorStop(0, "#ffffef4a");
+          a.addColorStop(1, "#ffffef00");
+          c.fillStyle = a;
+          c.fillRect(-1.5, -1.5, 3, 3);
+          c.restore();
+        }
+    });
 flat(arena, pic(floor), 0, 0, 0, 20, 30);
 const parquet = new T.TextureLoader().load("/g0.webp");
 parquet.colorSpace = T.SRGBColorSpace;
@@ -758,8 +1012,9 @@ const atlas = (src) =>
     im.src = src;
   });
 const sheets = ["/g1.webp", "/g2.webp", "/g3.webp"];
-const facesReady = Promise.all(sheets.map(atlas)).then((images) => {
+const facesReady = Promise.all(sheets.map(atlas)).then(async (images) => {
   for (let i = 0; i < 20; i++) {
+    if (i && i % 2 === 0) await new Promise((r) => setTimeout(r, 0));
     const row = [];
     for (const im of images) {
       const size = 144,
@@ -796,6 +1051,7 @@ const facesReady = Promise.all(sheets.map(atlas)).then((images) => {
       row.push(face, flip);
     }
     heads.push(row);
+    if (star === i && inDraft) paintBust();
   }
   if (!inDraft) render();
 });
@@ -1132,6 +1388,7 @@ function athlete(s, n, x, z) {
     jump: 0,
   };
 }
+seed = 415;
 const people = [];
 for (let s of [1, -1])
   for (let n = 0; n < 6; n++)
@@ -2470,7 +2727,34 @@ let clock = 0,
   teamHit = 0;
 let passPick = 0,
   servePick = 0,
-  swipe = null;
+  swipe = null,
+  serveElapsed = 0,
+  courtFinger = null;
+function resetServeGauge() {
+  serveElapsed = 0;
+  serveMeter = 0;
+}
+function holdingCourse() {
+  return swipe?.name === "serveLane" || courtFinger !== null;
+}
+function serveWaiting() {
+  return !aimed || holdingCourse() || serveElapsed < 0.28;
+}
+async function landscapeOnTap() {
+  if (!navigator.maxTouchPoints || !screenDevice.orientation?.lock) return;
+  try {
+    if (!document.fullscreenElement && document.fullscreenEnabled)
+      await document.documentElement.requestFullscreen({
+        navigationUI: "hide",
+      });
+    await screenDevice.orientation.lock("landscape");
+  } catch {} // Safari and embedded views allow manual rotation.
+}
+const screenDevice = window.screen;
+for (const id of ["cpuGame", "join", "make", "kickoff"]) {
+  $(id).addEventListener("click", landscapeOnTap);
+}
+
 const thumbMode = () =>
   !duo &&
   (navigator.maxTouchPoints > 0 ||
@@ -2604,6 +2888,8 @@ function setup() {
   swipe = null;
   passPick = 0;
   servePick = 0;
+  courtFinger = null;
+  resetServeGauge();
   wall = null;
   until = -1;
   formation();
@@ -3840,6 +4126,22 @@ function touched() {
   }
 }
 function play(soft, s = 1) {
+  if (
+    !stepping &&
+    !soft &&
+    phase === "serve" &&
+    owner === me &&
+    thumbMode() &&
+    !inDraft &&
+    !paused &&
+    !focus
+  ) {
+    if (!aimed) {
+      thumbChoose("serveLane", 2);
+      return;
+    }
+    if (serveWaiting()) return;
+  }
   if (online && !stepping) return queueLocal(soft);
   if (inDraft && !focus) return;
   if (
@@ -4130,7 +4432,14 @@ function step(dt) {
   }
   if (phase === "serve") {
     b.set(actor.x - 0.14 * owner, 1.27, actor.z - 0.62 * owner);
-    serveMeter = (1 - Math.cos(clock * 3.55)) * 0.5;
+    if (thumbMode() && owner === me && !focus) {
+      if (!aimed || holdingCourse()) resetServeGauge();
+      else if (!game?.action) {
+        serveElapsed += dt;
+        serveMeter =
+          (1 - Math.cos(Math.max(0, serveElapsed - 0.28) * 1.94)) * 0.5;
+      }
+    } else serveMeter = (1 - Math.cos(clock * 3.55)) * 0.5;
     if (!humanSide(owner) && (rem -= dt) <= 0) serve();
     return;
   }
@@ -4287,18 +4596,26 @@ function pick(e) {
     cam,
   );
   let v = ray.ray.intersectPlane(new T.Plane(V(0, 1, 0), 0), V());
-  if (v && v.z * me < 0 && v.z * me >= -11.4 && Math.abs(v.x) < 6.1)
-    ((servePick = 0),
-      (course = 0),
-      (aimed = {
-        x: cl(v.x, -5.48, 5.48),
-        z: me * cl(v.z * me, -10.8, -0.63),
-      }));
+  if (v && v.z * me < 0 && v.z * me >= -11.4 && Math.abs(v.x) < 6.1) {
+    if (phase === "serve" && thumbMode()) {
+      courtFinger = e.pointerId;
+      resetServeGauge();
+    }
+    servePick = 0;
+    course = 0;
+    aimed = { x: cl(v.x, -5.48, 5.48), z: me * cl(v.z * me, -10.8, -0.63) };
+  }
 }
 $("court").onpointerdown = (e) => {
   $("court").setPointerCapture(e.pointerId);
   pick(e);
 };
+$("court").onpointerup =
+  $("court").onpointercancel =
+  $("court").onlostpointercapture =
+    (e) => {
+      if (e.pointerId === courtFinger) courtFinger = null;
+    };
 $("court").onpointermove = (e) => {
   if ($("court").hasPointerCapture(e.pointerId)) pick(e);
 };
@@ -4322,8 +4639,8 @@ function steer(e) {
     x = e.clientX - r.x - r.width / 2,
     z = e.clientY - r.y - r.height / 2;
   const v = Math.hypot(x, z),
-    dead = thumbMode() ? r.width * 0.067 : 0,
-    limit = r.width * 0.31;
+    dead = thumbMode() ? Math.min(7, r.width * 0.067) : 0,
+    limit = thumbMode() ? Math.min(35, r.width * 0.29) : r.width * 0.31;
   const scale = v <= dead ? 0 : Math.min(1, (v - dead) / (limit - dead)) / v;
   stick = { x: x * scale, z: z * scale };
   $("knob").style.transform =
@@ -4369,6 +4686,7 @@ function setOptions() {
 function thumbChoose(name, i) {
   if (paused || focus || inDraft || !thumbMode() || $(name).hidden) return;
   if (name === "serveLane" && phase === "serve" && owner === me) {
+    resetServeGauge();
     servePick = i;
     aimed = { x: (i - 2) * 3.06, z: -7.13 * me };
   } else if (name === "passLane" && phase === "set" && owner === me && !queue) {
@@ -4412,6 +4730,7 @@ for (const name of ["aimLane", "wallLane", "serveLane", "passLane"]) {
         }
       }
       if (under === $("action") || under === $("alt")) {
+        if (name === "serveLane" && under === $("action")) return;
         swipe = null;
         play(under === $("alt"));
       }
@@ -4456,7 +4775,16 @@ function thumbUI(ready, can, bat, blocking) {
       if (b.textContent !== list[i]) b.textContent = list[i];
     });
     if (!aimed) text("title", "サーブのコースを選ぼう");
-    text("sub", "コートをタップしても狙える");
+    text("actT", aimed ? "サーブ" : "中央で準備");
+    text(
+      "sub",
+      !aimed
+        ? "コートをタップしても狙える"
+        : holdingCourse()
+          ? "指を離すとゲージ開始"
+          : "黄色でサーブ！",
+    );
+    if (holdingCourse()) text("title", "コースを選択中");
   } else if (can && phase === "set" && !queue) {
     const names = setOptions();
     Array.from($("passLane").children).forEach((b, i) => {
@@ -5404,6 +5732,66 @@ function pressed(id, n) {
     e.setAttribute("aria-pressed", i === n),
   );
 }
+// The draft and the match share the same keyed character art.
+function paintBust() {
+  const canvas = $("bust"),
+    c = canvas.getContext("2d"),
+    face = heads[star]?.[0].image;
+  if (!face) return;
+  const red = teamIndex === 1;
+  c.clearRect(0, 0, 320, 320);
+  const shape = (path, color, stroke) => {
+    const line = new Path2D(path);
+    c.fillStyle = color;
+    c.fill(line);
+    if (stroke) {
+      c.lineWidth = 2;
+      c.strokeStyle = stroke;
+      c.stroke(line);
+    }
+  };
+  const skin = "#" + skinTones[star].toString(16);
+  const ink = "#10172b",
+    dark = red ? "#70142c" : "#0b2768",
+    base = red ? "#dd293c" : "#164fb3",
+    accent = red ? "#ffab44" : "#66edff";
+  shape("M112 152H208L213 206L242 226L160 286L78 226L107 206Z", skin, ink);
+  shape("M112 174L209 165L211 198L141 240Z", "#78372888");
+  shape(
+    "M107 199L115 220L160 244L205 220L213 199L232 209L292 233Q305 238 313 276L320 324H0L7 276Q15 238 28 233L88 209Z",
+    base,
+    ink,
+  );
+  for (const j of [0, 1]) {
+    c.save();
+    if (j) {
+      c.translate(320, 0);
+      c.scale(-1, 1);
+    }
+    shape("M0 320L9 273L29 241L50 270L74 284L55 273L80 320Z", dark);
+    shape("M0 320L11 262L23 250L6 320Z", accent);
+    shape("M25 240L94 210L107 220L42 242L57 262Z", "#ffffff");
+    shape("M27 248L85 228L34 252Z", accent);
+    shape("M94 208L107 199L115 217L160 240V266L105 229Z", ink);
+    shape("M95 217L113 233L160 259V265L106 234Z", "#ffffff");
+    shape("M78 247L90 282L87 260L128 274Z", "#ffffff20");
+    shape("M57 320L71 294L95 320Z", dark);
+    c.restore();
+  }
+  shape("M218 271L238 269L236 292L227 298L216 293Z", "#fff");
+  shape("M219 274H235L227 292Z", accent);
+  shape("M89 284L103 270L107 273L110 269L119 282L108 276Z", "#fff");
+  c.fillStyle = "white";
+  c.font = "italic 900 26px Arial";
+  c.textAlign = "center";
+  c.fillText(red ? "AKATSUKI" : "AONAGI", 160, 307);
+  c.drawImage(face, 50, 0, 220, 220);
+  canvas.hidden = false;
+}
+let rosterKey = "",
+  lastStar = -1,
+  lastSide = -1,
+  lastSpot = -1;
 function showDraft() {
   slots[3] = four ? "後衛" : "後左";
   const count = countNow(),
@@ -5413,74 +5801,98 @@ function showDraft() {
   pressed("format", trio ? 0 : four ? 1 : 2);
   pressed("myTeam", teamIndex);
   pressed("moveTypes", attackMode);
-  text("explain", modeHint[attackMode]);
   if (room) updateRoom();
-  $("myTeam").lastElementChild.textContent = duo ? "暁星　2P" : "暁星　CPU";
-  $("cards").innerHTML = cast
-    .map((a, i) => {
+  else text("explain", modeHint[attackMode]);
+  const label = duo ? "暁星　2P" : "暁星　CPU";
+  if ($("myTeam").lastElementChild.textContent !== label)
+    $("myTeam").lastElementChild.textContent = label;
+  const cards = $("cards"),
+    positions = $("positions");
+  if (!cards.childElementCount) {
+    cards.innerHTML = cast
+      .map(
+        (a, i) =>
+          '<button class="card4" data-id="' +
+          i +
+          '" aria-pressed="false" aria-label="' +
+          a.name +
+          " " +
+          a.role +
+          '">' +
+          portrait(i) +
+          "<i></i><b>" +
+          a.name +
+          "</b></button>",
+      )
+      .join("");
+    $("meter").innerHTML = abilityNames
+      .map((name) => "<span>" + name + "<b></b><i></i></span>")
+      .join("");
+  }
+  const key = team.slice(0, count).join(",");
+  if (key !== rosterKey) {
+    rosterKey = key;
+    for (let i = 0; i < cast.length; i++) {
       const pos = team.indexOf(i),
-        locked = pos >= 0 && pos < count;
-      return (
-        '<button class="card4" data-id="' +
-        i +
-        '" aria-pressed="' +
-        (i === star) +
-        '" aria-label="' +
-        a.name +
-        " " +
-        a.role +
-        '">' +
-        portrait(i) +
-        '<i class="' +
-        (locked ? "pick" : "") +
-        '">' +
-        (locked ? slots[pos] : a.role) +
-        "</i><b>" +
-        a.name +
-        "</b></button>"
+        locked = pos >= 0 && pos < count,
+        tag = cards.children[i].children[1];
+      const role = locked ? slots[pos] : cast[i].role;
+      if (tag.textContent !== role) tag.textContent = role;
+      tag.classList.toggle("pick", locked);
+    }
+    if (positions.childElementCount !== count) {
+      positions.innerHTML = team
+        .slice(0, count)
+        .map(
+          (_, i) =>
+            '<button data-slot="' +
+            i +
+            '" aria-pressed="false">' +
+            portrait(0) +
+            "<span><small></small><b></b></span></button>",
+        )
+        .join("");
+      lastSpot = -1;
+    }
+    for (let i = 0; i < count; i++) {
+      const b = positions.children[i],
+        id = team[i];
+      if (b.dataset.player === String(id)) continue;
+      b.dataset.player = id;
+      b.firstElementChild.style.setProperty(
+        "--spot",
+        (id % 5) * 25 + "% " + (Math.floor(id / 5) * 100) / 3 + "%",
       );
-    })
-    .join("");
-  $("positions").className = trio ? "" : "six";
-  $("positions").innerHTML = team
-    .slice(0, count)
-    .map(
-      (id, i) =>
-        '<button data-slot="' +
-        i +
-        '" aria-pressed="' +
-        (i === spot) +
-        '">' +
-        portrait(id) +
-        "<span><small>" +
-        slots[i] +
-        "</small>" +
-        cast[id].name.split(" ")[0] +
-        "</span></button>",
-    )
-    .join("");
-  $("hero").firstElementChild.style.setProperty(
-    "--spot",
-    (star % 5) * 25 + "% " + (Math.floor(star / 5) * 100) / 3 + "%",
-  );
-  $("heroInk").firstElementChild.textContent =
-    current.role + "　/　" + current.cm + " cm";
-  $("heroInk").lastElementChild.textContent = current.name;
-  $("meter").innerHTML = current.v
-    .map(
-      (v, i) =>
-        '<span style="--rank:' +
-        v +
-        "%;--hue:" +
-        (v >= 90 ? "#ffdd67" : "#66e8ff") +
-        '">' +
-        abilityNames[i] +
-        "<b>" +
-        v +
-        "</b><i></i></span>",
-    )
-    .join("");
-  $("note").innerHTML = "<b>" + tech[star][0] + "</b>　" + tech[star][1];
+      b.querySelector("small").textContent = slots[i];
+      b.querySelector("b").textContent = cast[id].name.split(" ")[0];
+    }
+  }
+  if (lastSpot !== spot) {
+    positions.children[lastSpot]?.setAttribute("aria-pressed", "false");
+    positions.children[spot].setAttribute("aria-pressed", "true");
+    lastSpot = spot;
+  }
+  if (lastStar !== star || lastSide !== teamIndex) {
+    cards.children[lastStar]?.setAttribute("aria-pressed", "false");
+    cards.children[star].setAttribute("aria-pressed", "true");
+    lastStar = star;
+    lastSide = teamIndex;
+    $("hero").firstElementChild.style.setProperty(
+      "--spot",
+      (star % 5) * 25 + "% " + (Math.floor(star / 5) * 100) / 3 + "%",
+    );
+    paintBust();
+    $("heroInk").firstElementChild.textContent =
+      current.role + "　/　" + current.cm + " cm";
+    $("heroInk").lastElementChild.textContent = current.name;
+    current.v.forEach((v, i) => {
+      const e = $("meter").children[i];
+      e.style.setProperty("--rank", v + "%");
+      e.style.setProperty("--hue", v >= 90 ? "#ffdd67" : "#66e8ff");
+      e.firstElementChild.textContent = v;
+    });
+    $("note").innerHTML = "<b>" + tech[star][0] + "</b>　" + tech[star][1];
+  }
   $("sign").disabled = spot === taken;
   text(
     "sign",
@@ -5490,32 +5902,15 @@ function showDraft() {
         ? slots[taken] + " と " + slots[spot] + " を入れ替え"
         : slots[spot] + "の" + cast[team[spot]].name.split(" ")[0] + "と交代",
   );
-  adjustTiles();
-}
-function adjustTiles() {
-  if (!inDraft) return;
-  const first = $("cards").firstElementChild;
-  if (!first) return;
-  const r = first.getBoundingClientRect(),
-    v = Math.min(0, (r.height - r.width) * 0.43);
-  $("cards").style.setProperty("--offset", v + "px");
-  if (r.height > r.width + 1)
-    $("cards").style.setProperty("--tileWidth", r.height + 1 + "px");
-  else $("cards").style.setProperty("--tileWidth", "100%");
-  const hr = $("hero").getBoundingClientRect(),
-    art = $("hero").firstElementChild;
-  art.style.width = Math.max(hr.width, hr.height) + "px";
-  art.style.left = Math.min(0, (hr.width - hr.height) / 2) + "px";
-  art.style.top = Math.min(0, (hr.height - hr.width) * 0.38) + "px";
 }
 function openDraft(cancelable) {
   draftBackup = JSON.stringify([lineups, trio, attackMode, four]);
   inDraft = true;
   key = {};
   resetStick();
-  teamIndex = 0;
+  teamIndex = room && me === -1 ? 1 : 0;
   spot = 2;
-  star = lineups[0][spot];
+  star = lineups[teamIndex][spot];
   $("draft").hidden = false;
   $("exitDraft").hidden = !cancelable;
   $("home").hidden = cancelable;
@@ -5766,11 +6161,6 @@ function onlineDraft() {
   trio = false;
   four = true;
   openDraft(false);
-  teamIndex = me === 1 ? 0 : 1;
-  spot = 2;
-  star = lineups[teamIndex][spot];
-  showDraft();
-  updateRoom();
 }
 function updateRoom() {
   const slot = me === 1 ? 0 : 1;
@@ -5882,10 +6272,11 @@ function queueLocal(soft) {
     say("もう少し待とう", 0.35);
     return;
   }
-  const aim = owner === me ? aimAt(soft, me) : null;
+  const aim = owner === me ? aimAt(phase === "hit" && soft, me) : null;
   game.action = {
     a: soft ? 2 : 1,
     stage,
+    meter: phase === "serve" ? 1 + Math.round(serveMeter * 1000) : 0,
     x: Math.round((aim?.x || 0) * 100),
     z: Math.round((aim?.z || 0) * 100),
     pick: passPick,
@@ -5908,7 +6299,7 @@ function frame() {
     a?.pick || 0,
     a?.stage ?? stage,
     0,
-    0,
+    a?.meter ?? 0,
   ];
 }
 function runBoth(first, secondPacket) {
@@ -5924,6 +6315,9 @@ function runBoth(first, secondPacket) {
         prior = passPick;
       aimed = a[6] ? { x: a[5] / 100, z: a[6] / 100 } : null;
       passPick = a[7];
+      // Use the gauge seen at the moment the server tapped, independent of network delay.
+      if (s === owner && phase === "serve" && a[10] >= 1 && a[10] <= 1001)
+        serveMeter = (a[10] - 1) / 1000;
       play(a[3] === 2, s);
       aimed = old;
       passPick = prior;
@@ -6019,13 +6413,11 @@ $("roomNum").onclick = async () => {
   }
 };
 
-window.addEventListener("resize", adjustTiles);
 lobby();
 
 setup();
 step(0);
 cam.updateMatrixWorld();
-render();
 let last = performance.now();
 function loop(now) {
   performanceControl(now - last, now);

@@ -1,4 +1,4 @@
-<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover"><title>COURT LEGACY ｜ 4 ON 4</title>
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover"><title>COURT LEGACY ｜ 4 ON 4</title><link rel="preload" as="image" href="/roster.webp">
 <style>
 *{box-sizing:border-box;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}body{margin:0;overflow:hidden;color:#fff;background:#081831;font:700 14px Arial,"Noto Sans JP",sans-serif}#court,.v{position:fixed;inset:0;width:100%;height:100%}.v{pointer-events:none;background:linear-gradient(#01122c80,transparent 21%,transparent 76%,#02132f98),radial-gradient(ellipse,transparent 53%,#0013324a)}
 #score{position:fixed;top:3%;left:2.3%;display:grid;grid-template-columns:1fr 42px;align-items:center;background:#061732eb;box-shadow:0 5px 25px #02112848;overflow:hidden;border-radius:9px;min-width:173px}
@@ -206,7 +206,7 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 
 #cards .portraitArt{width:var(--tileWidth,100%);left:50%;transform:translateX(-50%)}
 #draft .portraitArt{background-size:500% 400%}
-#draft .portraitArt{background-image:url(/g4.webp)}
+#draft .portraitArt{background-image:url(/roster.webp)}
 #hero .portraitArt{height:auto;aspect-ratio:1}
 @media(orientation:portrait){:is(#variants,#lessons){top:calc(3% + 103px)}}
 #note b{color:#ffdc64;font-weight:900}
@@ -239,7 +239,7 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
  --east:max(3.3vw,calc(env(safe-area-inset-right,0px) + 8px));
  --edge:max(7px,env(safe-area-inset-top,0px));
  --action:clamp(72px,21dvh,102px);
- --pad:clamp(86px,25dvh,125px);
+ --pad:clamp(105px,31dvh,148px);
  -webkit-touch-callout:none;-webkit-tap-highlight-color:transparent
 }
 .touchUI #touchHelp{display:grid;gap:3px;font-size:12px;color:#d6e9ff;line-height:1.55;margin:8px 0}
@@ -410,6 +410,45 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 @media(orientation:portrait){.net #line{grid-column:1/-1}.net #starts{grid-column:2}.net #home{display:block}.net #brand{display:none}.net #roomNum{font-size:13px}}
 #roomNum{flex-shrink:0}.net #status{margin-left:auto}.net #marker{background:#0b1737;color:#ffe968}
 @media(orientation:portrait){.net #hud{bottom:19%}}#error{z-index:150}
+#draft .portraitArt{background-image:url(/roster.webp)}
+#draft .card4{container-type:size;background:linear-gradient(116deg,#0260a6,#00c5d4 50%,#0364a6)}
+#draft #cards .portraitArt{width:100%;width:min(100cqw,112cqh);top:0;mask-image:linear-gradient(90deg,transparent,#000 9% 91%,transparent)}
+#draft #hero{background:repeating-linear-gradient(117deg,#00faff0c 0 3px,transparent 3px 14px),linear-gradient(118deg,#10213d 5%,#14396b 44%,#17c3d2 90%);container-type:size}
+#draft #hero :is(.portraitArt,#bust){position:absolute;inset:auto 0 0 auto!important;width:auto!important;height:100%;aspect-ratio:1;transform:none;mask-image:none}
+#draft #hero:has(#bust:not([hidden])) .portraitArt{display:none}
+#draft #heroInk{width:57%;inset:0 auto 0 0;display:flex;flex-direction:column;justify-content:center;padding:0 0 0 5%;background:none;white-space:nowrap;text-shadow:1px 2px 3px #081b40}
+#draft #heroInk h1{font-size:clamp(15px,6.8cqw,32px);letter-spacing:.02em}
+#draft #positions button{gap:3px;justify-content:flex-start;min-width:0}
+#draft #positions .portraitArt{height:100%;width:auto;flex:0 0 auto}
+#draft #positions span{font-size:clamp(10px,1.08vw,16px);text-align:left;gap:1px}
+#draft #positions b{font-weight:800}
+@media(orientation:landscape) and (max-height:620px){
+ #draft #roster{grid-template-columns:1.34fr 1fr}
+ #draft #positions{gap:3px}
+ #draft #line{min-width:39%}
+ #draft #positions .portraitArt{height:auto;width:46%;border-radius:3px}
+ #draft #positions span{font-size:clamp(9px,1.32vw,13px)}
+ #draft #note{min-height:3em}
+ #draft .card4{box-shadow:none}
+ #draft .card4[aria-pressed=true]{box-shadow:0 0 0 1px #ffda4d}
+}
+@container (max-aspect-ratio: 17/10){
+ #draft #hero :is(.portraitArt,#bust){inset:auto auto 0 50%!important;transform:translateX(-50%);max-width:100%;height:auto;width:min(100cqw,100cqh)!important}
+ #draft #heroInk{inset:auto 0 0;width:100%;background:linear-gradient(transparent,#081d3ef7);padding:17% 6% 4%}
+ #draft #heroInk h1{font-size:clamp(15px,10cqw,34px);margin-top:1px}
+}
+@media(orientation:portrait){
+ #draft #cards .portraitArt{width:94%;top:50%;transform:translate(-50%,-50%)}
+ #draft #positions .portraitArt{width:44%;height:auto}
+ #draft #positions span{font-size:10px}
+ #draft #hero :is(.portraitArt,#bust){top:0!important;bottom:auto!important;max-height:83%}
+}
+@media(orientation:landscape) and (max-height:620px){
+ #draft #cards .portraitArt{left:59%;width:min(100cqw,105cqh)}
+ #draft #cards .card4 b{background:linear-gradient(10deg,#00162eeb 4%,#03173266 40%,transparent 61%)}
+}
+@media(orientation:portrait){.touchUI #stick{width:min(29vw,135px);height:min(29vw,135px)}
+.touchUI .poster:after{display:block;content:'スマホを横向きにしてプレイ';text-align:center;font-size:12px;color:white;margin-top:10px}}
 </style>
 <canvas id="court"></canvas><canvas id="effects" style="position:fixed;inset:0;pointer-events:none"></canvas><div class="v"></div>
 <div id="score"><small id="mode">CPU MATCH　 /　5点先取</small><span>青凪<i id="s1">●</i></span><b id="a">0</b><span class="red">暁星<i id="s2"></i></span><b id="b">0</b></div>
@@ -455,7 +494,7 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
  <div id="cards"></div>
  </div>
  <article>
-  <div id="hero"><div class="portraitArt"></div><div id="heroInk"><small></small><h1></h1></div></div>
+  <div id="hero"><div class="portraitArt"></div><canvas id="bust" width="320" height="320" hidden></canvas><div id="heroInk"><small></small><h1></h1></div></div>
   <div id="details"><div id="meter"></div><p id="note"></p><button id="sign"></button></div>
  </article>
  </div>
@@ -468,12 +507,12 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 </div>
 <div id="modal" hidden><section><small>COURT LEGACY　/　LIVE</small><h2 id="heading">タイムアウト</h2><div id="touchHelp">
 <div><b>左親指</b>　移動。助走は円へひと押し。</div>
-<div><b>右親指</b>　コースを選び、黄色で大ボタン。小ボタンでフェイントやダイブ。</div>
+<div><b>右親指</b>　サーブはコースを選び、指を離して黄色で大ボタン。小ボタンでフェイントやダイブ。</div>
 <div><b>守備</b>　塞ぐ側を選んでブロック。逆側は味方がカバー。</div>
 </div><p id="guide">相手のトス中に 1 でストレート、2 でクロスを塞ぎ、黄色で Space。空いた側は味方が守ります。</p>
 <p>移動　スティック / WASD / 矢印<br>プレー　大ボタン / Space　　特殊　小ボタン / Shift<br>視点　カメラ / C　　照準を解除　R</p>
 <p>足元の円まで自分で移動。緑の範囲で押し、黄色を狙おう。スパイクは1・2・3か画面のボタンで先にコースを予約。2Pはテンキー。相手コートをタップすると照準を固定できます。ライン外は赤、ネットにかかりやすいコースはオレンジです。</p>
 <p>特殊ボタンで安全なサーブ、ダイブ、速攻、フェイント、ワイドブロック。跳ね返りは味方が自動カバーします。</p>
 <div class="twos"><button id="swap">4人制で最初から</button><button id="servePractice">サーブ練習を開始</button></div><div class="twos"><button id="editTeam">選手を選び直す</button><button id="approach">助走　助走補助</button></div><button id="resume">試合に戻る</button><div class="twos"><button id="speed">試合速度　ゆっくり</button><button id="difficulty">CPU　標準</button><button id="sound">効果音　ON</button><button id="assist">移動補助　弱</button></div><div class="twos"><button id="reset">最初からやり直す</button><button id="homeCpu">タイトルへ戻る</button></div></section></div>
-<div id="error" hidden>3D表示には WebGL 2 対応のブラウザが必要です。Chrome または Edge で開いてください。</div>
-<script>if(!document.querySelector('canvas').getContext('webgl2',{antialias:true}))document.querySelector('#error').hidden=false;</script><script src="/match.js"></script></html>
+<div id="error" hidden>描画を開始できませんでした。ブラウザを更新してください。</div>
+<script src="/match.js"></script></html>
