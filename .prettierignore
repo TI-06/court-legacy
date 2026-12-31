@@ -17,3 +17,4 @@ docs/superpowers/specs/2026-09-24-player-special-abilities-design.md
 src/domain/generation/selectSpecialAbilities.ts
 src/domain/player/specialAbilities.ts
 tests/unit/domain/generation/selectSpecialAbilities.test.ts
+match/site

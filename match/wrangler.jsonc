@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "court-legacy",
+  "compatibility_date": "2026-07-28",
+  "main": "./worker.mjs",
+  "assets": { "directory": "./site", "run_worker_first": ["/live/*"] },
+  "durable_objects": {
+    "bindings": [{ "name": "COURTS", "class_name": "MatchRoom" }],
+  },
+  "migrations": [{ "tag": "match-v1", "new_sqlite_classes": ["MatchRoom"] }],
+}
