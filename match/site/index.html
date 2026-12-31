@@ -464,6 +464,7 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 #controls span{font-size:clamp(11px,1.6vw,15px);padding:0 .65em;color:#b4e6ff}
 #choices #controls button{border:none;justify-content:center;box-shadow:none;font-size:clamp(12px,1.55vw,16px);height:clamp(35px,10dvh,44px);border-radius:8px;padding:0 4px;background:transparent;color:#d2eeff}
 #choices #controls [aria-pressed=true]{background:#84ebff;color:#051936}
+@media(orientation:landscape){.touchUI.swipeInput{--floor:max(24px,calc(env(safe-area-inset-bottom,0px) + 10px))}}
 #gestureGuide{position:fixed;right:var(--east);bottom:calc(var(--floor) + var(--action) + 9px);padding:6px 10px;border-radius:12px;color:#e5faff;border:1px solid #8beaff80;background:#041937db;pointer-events:none;z-index:4;white-space:nowrap;font:bold clamp(10px,1.5vw,13px) sans-serif}
 #gestureGuide.tracking{color:#8affe9;border-color:currentColor}
 #stick #knob{will-change:transform}
@@ -537,4 +538,4 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 <p>特殊ボタンで安全なサーブ、ダイブ、速攻、フェイント、ワイドブロック。跳ね返りは味方が自動カバーします。</p>
 <button id="toggleControls"></button><div class="twos"><button id="swap">4人制で最初から</button><button id="servePractice">サーブ練習を開始</button></div><div class="twos"><button id="editTeam">選手を選び直す</button><button id="approach">助走　助走補助</button></div><button id="resume">試合に戻る</button><div class="twos"><button id="speed">試合速度　ゆっくり</button><button id="difficulty">CPU　標準</button><button id="sound">効果音　ON</button><button id="assist">移動補助　弱</button></div><div class="twos"><button id="reset">最初からやり直す</button><button id="homeCpu">タイトルへ戻る</button></div></section></div>
 <div id="error" hidden>描画を開始できませんでした。ブラウザを更新してください。</div>
-<script src="/match.js?v=8"></script></html>
+<script src="/match.js?v=9"></script></html>

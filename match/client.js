@@ -173,40 +173,43 @@ function paintLite(c) {
   function player(p) {
     const anchor = point(p.x, 0, p.z),
       u = Math.max(9, Math.abs(anchor[1] - point(p.x, 1, p.z)[1]) * p.height);
-    const ink = "#091536",
-      shirt = p.s > 0 ? "#164bb3" : "#cc2032",
-      stripe = p.s > 0 ? "#70f1ff" : "#ffba70",
+    const ink = "#0b1735",
+      shirt = p.s > 0 ? "#1458d0" : "#dc2539",
+      stripe = p.s > 0 ? "#61edff" : "#ffcf62",
       skin = "#" + skinTones[who(p).id].toString(16);
     const hip = joint(p.r),
       chest = joint(p.body, 0, 0.46),
       face = joint(p.body, 0, 0.738, -0.031);
+    // The same skeleton drives the light renderer. Round caps cover each joint.
     const limb = (a, b, color, w) => {
-      line(a, b, ink, u * w + 1.25);
+      line(a, b, ink, u * w + 1.15);
       line(a, b, color, u * w);
     };
+    const sideShade = p.s > 0 ? "#0a3183" : "#99162f";
     for (const { thigh, shin, foot } of p.legs) {
       const a = joint(thigh),
         k = joint(shin),
         f = joint(foot),
-        tip = joint(foot, 0, 0, -0.16);
-      limb(a, k, skin, 0.14);
-      line(a, mid(a, k, 0.48), ink, u * 0.22);
-      line(mid(a, k, 0.44), mid(a, k, 0.48), stripe, u * 0.17);
-      limb(k, f, skin, 0.102);
-      line(mid(k, f, 0.63), f, "#f5faff", u * 0.112);
-      line(mid(a, k, 0.91), mid(k, f, 0.08), ink, u * 0.152);
-      limb(f, tip, "white", 0.116);
-      line(f, mid(f, tip, 0.39), shirt, u * 0.068);
+        tip = joint(foot, 0, 0, -0.18);
+      limb(a, k, skin, 0.144);
+      line(a, mid(a, k, 0.4), ink, u * 0.225);
+      line(mid(a, k, 0.43), mid(a, k, 0.46), stripe, u * 0.184);
+      limb(k, f, skin, 0.103);
+      line(mid(k, f, 0.6), f, "#f7fbff", u * 0.114);
+      line(mid(k, f, 0.55), mid(k, f, 0.58), shirt, u * 0.114);
+      line(mid(a, k, 0.87), mid(k, f, 0.09), ink, u * 0.158);
+      limb(f, tip, "white", 0.119);
+      line(f, mid(f, tip, 0.39), shirt, u * 0.078);
     }
-    const arm = ({ arm, fore, hand }) => {
+    const arm = ({ arm, fore, hand, u: sign }) => {
       const a = joint(arm),
         e = joint(fore),
         w = joint(hand);
-      limb(a, e, skin, 0.108);
-      limb(e, w, skin, 0.09);
-      line(w, joint(hand, 0, -0.093), skin, u * 0.103);
-      line(a, mid(a, e, 0.4), shirt, u * 0.165);
-      line(mid(a, e, 0.42), mid(a, e, 0.5), stripe, u * 0.133);
+      limb(a, e, skin, 0.112);
+      limb(e, w, p.n === 2 || (p.n === 3 && sign < 0) ? ink : skin, 0.096);
+      line(w, joint(hand, 0, -0.106), skin, u * 0.095);
+      line(a, mid(a, e, 0.41), shirt, u * 0.173);
+      line(mid(a, e, 0.4), mid(a, e, 0.48), stripe, u * 0.135);
     };
     const near =
       p.arms[0].arm.matrixWorld.elements[side ? 12 : 14] >
@@ -214,12 +217,51 @@ function paintLite(c) {
         ? 0
         : 1;
     arm(p.arms[1 - near]);
-    line(chest, face, skin, u * 0.183);
-    limb(hip, chest, shirt, 0.334);
-    line(mid(hip, chest, 0.16), chest, shirt, u * 0.386);
-    line(mid(hip, chest, 0.02), mid(hip, chest, 0.05), ink, u * 0.36);
-    const mark = mid(hip, chest, 0.62);
-    c.font = "bold " + Math.max(7, u * 0.251) + "px Arial";
+    line(chest, face, skin, u * 0.165);
+    const mark = mid(hip, chest, 0.58);
+    c.save();
+    c.translate(...hip);
+    c.rotate(Math.atan2(chest[0] - hip[0], hip[1] - chest[1]));
+    const length = Math.max(
+      0.23,
+      Math.hypot(chest[0] - hip[0], chest[1] - hip[1]) / u,
+    );
+    c.scale(u, u);
+    c.beginPath();
+    c.moveTo(-0.16, 0);
+    c.quadraticCurveTo(-0.145, -length * 0.35, -0.2, -length * 0.8);
+    c.bezierCurveTo(
+      -0.237,
+      -length - 0.16,
+      0.208,
+      -length - 0.16,
+      0.193,
+      -length * 0.91,
+    );
+    c.quadraticCurveTo(0.145, -length * 0.48, 0.169, 0);
+    c.closePath();
+    c.fillStyle = shirt;
+    c.fill();
+    c.strokeStyle = ink;
+    c.lineWidth = 0.038;
+    c.stroke();
+    c.beginPath();
+    c.moveTo(-0.174, -length * 0.79);
+    c.lineTo(-0.091, -0.15);
+    c.lineTo(0.135, 0);
+    c.lineTo(-0.155, 0);
+    c.closePath();
+    c.fillStyle = sideShade;
+    c.fill();
+    c.beginPath();
+    c.moveTo(-0.154, -length * 0.83);
+    c.lineTo(-0.092, -0.124);
+    c.lineTo(-0.135, -0.045);
+    c.strokeStyle = stripe;
+    c.lineWidth = 0.032;
+    c.stroke();
+    c.restore();
+    c.font = "900 " + Math.max(6, u * 0.24) + "px Arial";
     c.textAlign = "center";
     c.textBaseline = "middle";
     c.fillStyle = "white";
@@ -231,7 +273,7 @@ function paintLite(c) {
       c.translate(...face);
       c.rotate(-mat.rotation);
       if (map.repeat.x < 0) c.scale(-1, 1);
-      c.drawImage(map.image, -u * 0.226, -u * 0.245, u * 0.452, u * 0.49);
+      c.drawImage(map.image, -u * 0.243, -u * 0.257, u * 0.486, u * 0.514);
       c.restore();
     } else {
       oval(face, u * 0.15, u * 0.18, skin);
@@ -635,15 +677,15 @@ cloth.onBeforeCompile = (sh) =>
     "#include <opaque_fragment>",
     `
 float l=dot(outgoingLight,vec3(.21,.72,.07))/max(.008,dot(diffuseColor.rgb,vec3(.21,.72,.07)));
-float bands=.405+.50*smoothstep(.72,.742,l)+.255*smoothstep(.977,.995,l)+.285*smoothstep(1.24,1.265,l);
+float bands=.48+.43*smoothstep(.585,.82,l)+.29*smoothstep(.88,1.115,l)+.26*smoothstep(1.24,1.52,l);
 float rim=pow(1.-max(0.,dot(normalize(vViewPosition),normal)),3.);
-outgoingLight=mix(outgoingLight,diffuseColor.rgb*bands,.91)+rim*vec3(.11,.155,.24);
+outgoingLight=mix(outgoingLight,diffuseColor.rgb*bands,.82)+rim*vec3(.063,.093,.15);
 #include <opaque_fragment>`,
   ));
 const outline = new T.ShaderMaterial({
   side: T.BackSide,
   vertexShader:
-    "void main(){vec4 v=modelViewMatrix*vec4(position+normal*.0062,1.);gl_Position=projectionMatrix*v;}",
+    "void main(){vec4 v=modelViewMatrix*vec4(position+normal*.0075,1.);gl_Position=projectionMatrix*v;}",
   fragmentShader: "void main(){gl_FragColor=vec4(.045,.055,.125,1.);}",
 });
 function pack(g) {
@@ -653,9 +695,11 @@ function pack(g) {
     o.updateMatrix();
     let a = o.geometry.clone().applyMatrix4(o.matrix);
     if (a.index) a = a.toNonIndexed();
-    let arr = new Float32Array(a.attributes.position.count * 3);
-    for (let i = 0; i < arr.length; i += 3) o.material.color.toArray(arr, i);
-    a.setAttribute("color", new T.BufferAttribute(arr, 3));
+    if (!a.attributes.color) {
+      let arr = new Float32Array(a.attributes.position.count * 3);
+      for (let i = 0; i < arr.length; i += 3) o.material.color.toArray(arr, i);
+      a.setAttribute("color", new T.BufferAttribute(arr, 3));
+    }
     geo.push(a);
     g.remove(o);
   }
@@ -978,6 +1022,8 @@ function suit(p) {
     attr.needsUpdate = true;
   }
   p.col = undefined;
+  p.facing = undefined;
+  p.faceAt = undefined;
 }
 function skinMap(r, skin) {
   let paint = [],
@@ -1049,7 +1095,7 @@ const facesReady = Promise.all(sheets.map(atlas)).then(async (images) => {
         }
         c.putImageData(pixels, 0, 0);
       });
-      face.minFilter = T.LinearMipmapNearestFilter;
+      face.minFilter = T.LinearMipmapLinearFilter;
       const flip = face.clone();
       flip.wrapS = T.RepeatWrapping;
       flip.repeat.x = -1;
@@ -1066,20 +1112,42 @@ const faceDir = V(),
   facePoint = V(),
   faceCam = V();
 // Account for the forward lean of the entire torso, not just the player's feet.
-const testHead = V();
+const testHead = V(),
+  tiltAxis = V(),
+  tiltFix = new T.Quaternion();
 function protectNet(p) {
   if (Math.abs(p.z) > 1.64) return;
-  const r = p.r;
+  const { r, body, s } = p;
   testHead
     .set(0, 0.738, -0.031)
-    .applyQuaternion(p.body.quaternion)
+    .applyQuaternion(body.quaternion)
     .multiply(r.scale)
     .applyQuaternion(r.quaternion);
-  const radius = 0.29 * p.height + 0.06;
-  const need = radius - p.s * (testHead.z + r.position.z);
-  if (need > 0) {
-    r.position.z += p.s * need;
-    p.shade.position.z = r.position.z;
+  const safe = 0.29 * p.height + 0.064,
+    depth = s * testHead.z,
+    need = safe - s * r.position.z;
+  if (depth >= need + 0.07) return;
+  // Lift the chest around the planted hips. Leave the root and both shoes in place.
+  const span = Math.hypot(testHead.y, depth);
+  const desired = need + 0.07 * smooth(-0.07, 0.07, depth - need);
+  const pitch =
+    Math.asin(cl(desired / Math.max(0.001, span), -0.999, 0.999)) -
+    Math.atan2(depth, testHead.y);
+  if (pitch > 0) {
+    const yaw = r.rotation.y;
+    tiltAxis.set(s * Math.cos(yaw), 0, s * Math.sin(yaw));
+    body.quaternion.premultiply(tiltFix.setFromAxisAngle(tiltAxis, pitch));
+    testHead
+      .set(0, 0.738, -0.031)
+      .applyQuaternion(body.quaternion)
+      .multiply(r.scale)
+      .applyQuaternion(r.quaternion);
+    // A very low dive may still need a small safety margin.
+    const delta = need - s * testHead.z;
+    if (delta > 0) {
+      r.position.z += s * delta;
+      p.shade.position.z = r.position.z;
+    }
   }
 }
 function animateFace(p) {
@@ -1092,8 +1160,10 @@ function animateFace(p) {
   faceCam.copy(cam.position).sub(facePoint.set(p.x, 1, p.z));
   faceCam.y = 0;
   faceCam.normalize();
-  let d = faceCam.dot(faceDir),
-    left = faceDir.x * faceCam.z - faceDir.z * faceCam.x < 0;
+  const cross = faceDir.x * faceCam.z - faceDir.z * faceCam.x;
+  let d = faceCam.dot(faceDir);
+  if (p.facing === undefined || Math.abs(cross) > 0.16) p.facing = cross < 0;
+  const left = p.facing;
   let col = d > 0.39 ? 0 : d > -0.33 ? 1 : d > -0.84 ? 2 : 3;
   if (
     p.col !== undefined &&
@@ -1118,8 +1188,14 @@ function animateFace(p) {
       (0.17 - 0.27 * smooth(-0.09, 0.12, p.run.time)) *
       smooth(-0.45, -0.27, p.run.time) *
       (1 - smooth(0.23, 0.38, p.run.time));
-  f.rotation =
+  const target =
     (left ? -1 : 1) * pitching * (col === 3 ? 0.12 : col === 0 ? 0.72 : 1);
+  const dt = clock - p.faceAt;
+  f.rotation =
+    dt >= 0 && dt < 0.2
+      ? mix(f.rotation, target, 1 - Math.exp(-dt * 24))
+      : target;
+  p.faceAt = clock;
   portrait.position.set(0, 0.738, -0.031);
 }
 function kit(g, n, s, base, trim) {
@@ -1135,7 +1211,14 @@ function kit(g, n, s, base, trim) {
       c.fillStyle = fill;
       c.fill();
     };
-    const panel = "#" + new T.Color(trim).getHexString();
+    const panel = s > 0 ? "#50e6ff" : "#ffcd67";
+    const shadow = s > 0 ? "#0b266e" : "#8f1530";
+    const grad = c.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, "#ffffff44");
+    grad.addColorStop(0.4, "#ffffff00");
+    grad.addColorStop(1, "#07103e77");
+    c.fillStyle = grad;
+    c.fillRect(0, 0, w, h);
     for (const i of [128, 384]) {
       c.save();
       c.translate(i, 0);
@@ -1157,24 +1240,51 @@ function kit(g, n, s, base, trim) {
         91,
       );
       poly(
-        panel,
-        -40,
+        shadow,
+        -48,
         0,
-        -4,
-        110,
-        -13,
-        296,
-        -54,
-        470,
-        -5,
-        398,
-        18,
-        253,
-        21,
-        102,
-        46,
+        -48,
+        194,
+        -24,
+        359,
+        -43,
+        511,
+        45,
+        511,
+        27,
+        384,
+        49,
+        170,
+        45,
         0,
       );
+      poly(
+        panel,
+        -38,
+        4,
+        -26,
+        148,
+        15,
+        257,
+        -12,
+        479,
+        25,
+        364,
+        36,
+        211,
+        7,
+        114,
+        33,
+        4,
+      );
+      poly("#ffffffdf", -46, 84, -19, 222, -34, 427, -12, 318, -7, 235);
+      poly(panel, -8, 475, 12, 377, 16, 408);
+      c.fillStyle = shadow;
+      c.fillRect(-22, 94, 44, 99);
+      c.textAlign = "center";
+      c.fillStyle = "white";
+      c.font = "900 70px Arial";
+      c.fillText([11, 2, 7, 3, 5, 1][n], 0, 169, 39);
       poly(panel, 22, 194, 44, 99, 57, 76, 26, 202, 15, 320);
       poly("#ffffff8c", -58, 11, -45, 18, -35, 102);
       poly("#16294a80", -64, 440, 4, 375, -16, 419, -49, 464);
@@ -1200,8 +1310,14 @@ function kit(g, n, s, base, trim) {
       c.textAlign = "center";
       c.font = "900 32px Arial";
       c.fillText(s > 0 ? "AONAGI" : "AKATSUKI", 0, 125, 142);
-      c.font = "900 184px Arial";
-      c.fillText([11, 2, 7, 3, 5, 1][n], 0, 316, 125);
+      c.lineWidth = 9;
+      c.strokeStyle = shadow;
+      c.font = "900 211px Arial";
+      c.strokeText([11, 2, 7, 3, 5, 1][n], 0, 334, 135);
+      c.fillText([11, 2, 7, 3, 5, 1][n], 0, 334, 135);
+      poly(shadow, -61, 0, 0, 82, 61, 0);
+      poly(panel, -48, 0, 0, 60, 48, 0);
+      poly("#091536", -30, 0, 0, 38, 30, 0);
       c.restore();
     }
   });
@@ -1221,7 +1337,7 @@ function kit(g, n, s, base, trim) {
   ];
   const geo = new T.LatheGeometry(
     ys.map(([a, b]) => new T.Vector2(a, b)),
-    24,
+    20,
   );
   let pos = geo.attributes.position,
     uv = geo.attributes.uv;
@@ -1230,7 +1346,7 @@ function kit(g, n, s, base, trim) {
       y = pos.getY(i),
       z = pos.getZ(i);
     uv.setY(i, (y + 0.015) / 0.571);
-    z *= 0.68 + 0.085 * Math.sin(22 * y + 3 * a) * cl((0.24 - y) * 7, 0, 1);
+    z *= 0.715 + 0.061 * Math.sin(22 * y + 3 * a) * cl((0.24 - y) * 7, 0, 1);
     pos.setXYZ(i, a, y + (y < 0.1 ? 0.016 * Math.sin(17 * a + 8 * y) : 0), z);
   }
   geo.computeVertexNormals();
@@ -1240,6 +1356,21 @@ function kit(g, n, s, base, trim) {
   mesh(g, geo, outline);
 }
 
+// Smooth cross-sections share normals. Cuffs and seams are vertex colours,
+// so each rigid body part still fits into one outlined mesh.
+function contour(g, sections, depth = 1, count = 10) {
+  const path = sections.map(([y, r]) => new T.Vector2(r, y));
+  const geo = new T.LatheGeometry(path, count).toNonIndexed();
+  const rgb = new Float32Array(geo.attributes.position.count * 3);
+  const colors = sections.map((a) => mat(a[2]).color);
+  const strips = sections.length - 1;
+  for (let i = 0; i < rgb.length / 3; i++) {
+    const idx = Math.floor(i / 6) % strips;
+    colors[idx].toArray(rgb, 3 * i);
+  }
+  geo.setAttribute("color", new T.BufferAttribute(rgb, 3));
+  mesh(g, geo, sections[0][2], 0, 0, 0, 1, 1, depth);
+}
 function athlete(s, n, x, z) {
   let r = group(),
     body = group(r),
@@ -1249,22 +1380,23 @@ function athlete(s, n, x, z) {
     ],
     hair = [0x201b23, 0x211f28, 0x9c632d, 0x171623, 0x603622, 0x251f1e][n],
     color =
-      n === 4 ? (s === 1 ? 0xf3faff : 0x29334a) : s === 1 ? 0x1842b0 : 0xd91f2e,
+      n === 4 ? (s === 1 ? 0xf3faff : 0x29334a) : s === 1 ? 0x1554cb : 0xdc2338,
     accent = n === 4 ? 0x234b9a : 0xf2f6ff,
-    navy = 0x11213e;
+    navy = s > 0 ? 0x0b1b3e : 0x241934;
   const top = group(body);
   const portrait = new T.Sprite(
     new T.SpriteMaterial({
-      alphaTest: 0.42,
+      alphaTest: 0.16,
       transparent: false,
+      alphaToCoverage: true,
       depthWrite: true,
       fog: false,
     }),
   );
-  portrait.scale.set(0.39, 0.419, 1);
+  portrait.scale.set(0.447, 0.468, 1);
   portrait.visible = false;
   body.add(portrait);
-  taper(top, skin, 0, 0.591, 0, 0.069, 0.077, 0.15);
+  taper(top, skin, 0, 0.598, 0, 0.069, 0.078, 0.155);
   taper(top, accent, 0, 0.555, 0, 0.089, 0.116, 0.032, 0.84);
   egg(top, navy, 0, -0.035, 0, 0.177, 0.121, 0.128);
   egg(head, skin, 0, 0, -0.01, 0.111, 0.138, 0.111);
@@ -1310,25 +1442,55 @@ function athlete(s, n, x, z) {
 
     let arm = group(body, u * 0.196, 0.46, 0),
       fore = group(arm, 0, -0.305, 0);
-    egg(arm, color, 0, 0, 0, 0.086, 0.087, 0.086);
-    taper(arm, color, 0, -0.05, 0, 0.085, 0.079, 0.133);
-    taper(arm, accent, 0, -0.124, 0, 0.08, 0.08, 0.022);
-    taper(arm, skin, 0, -0.219, 0, 0.063, 0.046, 0.18);
-    egg(arm, skin, u * 0.008, -0.199, -0.008, 0.057, 0.081, 0.059);
-    taper(arm, color, 0, -0.104, 0, 0.087, 0.081, 0.017);
-    egg(arm, skin, 0, -0.302, 0, 0.046, 0.05, 0.046);
-    taper(fore, n % 3 === 2 ? navy : skin, 0, -0.135, 0, 0.052, 0.034, 0.27);
-    taper(fore, 0xf7f9f9, 0, -0.242, 0, 0.039, 0.038, 0.04);
+    const piping = s > 0 ? 0x40edff : 0xffc552,
+      sleeve = n % 3 === 2 || (n === 3 && u < 0);
+    contour(
+      arm,
+      [
+        [-0.351, 0, skin],
+        [-0.332, 0.04, skin],
+        [-0.287, 0.049, skin],
+        [-0.214, 0.061, skin],
+        [-0.152, 0.066, skin],
+        [-0.149, 0.078, piping],
+        [-0.131, 0.082, accent],
+        [-0.117, 0.082, color],
+        [-0.045, 0.092, color],
+        [0.018, 0.095, color],
+        [0.056, 0.075, color],
+        [0.083, 0.036, color],
+        [0.09, 0, color],
+      ],
+      1.02,
+    );
+    const cover = sleeve ? navy : skin;
+    contour(
+      fore,
+      [
+        [-0.295, 0.018, skin],
+        [-0.267, 0.036, accent],
+        [-0.236, 0.04, sleeve ? piping : cover],
+        [-0.222, 0.042, cover],
+        [-0.135, 0.053, cover],
+        [-0.076, 0.062, cover],
+        [-0.034, 0.057, cover],
+        [0.001, 0.046, cover],
+        [0.032, 0.022, cover],
+      ],
+      1.02,
+      9,
+    );
     let hand = group(fore, 0, -0.276, 0);
-    egg(hand, skin, 0, -0.049, -0.005, 0.044, 0.086, 0.027);
+    egg(hand, skin, 0, -0.049, -0.005, 0.048, 0.082, 0.032);
     for (let i = 0; i < 4; i++) {
-      let digit = egg(
+      let digit = mesh(
         hand,
+        tinyOrb,
         skin,
         (i - 1.5) * 0.019,
         -0.111,
         0,
-        0.01,
+        0.011,
         0.04 - Math.abs(i - 1.5) * 0.004,
         0.012,
       );
@@ -1338,28 +1500,53 @@ function athlete(s, n, x, z) {
       -u * 0.55;
     let thigh = group(r, u * 0.096, -0.016, 0),
       shin = group(thigh, 0, -0.436, 0);
-    taper(thigh, navy, 0, -0.09, 0, 0.099, 0.107, 0.238, 1.17);
-    taper(thigh, accent, 0, -0.21, 0, 0.108, 0.108, 0.016, 1.17);
-    taper(thigh, skin, 0, -0.307, 0, 0.088, 0.062, 0.19);
-    egg(thigh, navy, 0, -0.427, -0.007, 0.071, 0.116, 0.078);
-    taper(shin, skin, 0, -0.169, 0, 0.065, 0.043, 0.3);
-    taper(shin, 0xe6f0fc, 0, -0.316, 0, 0.055, 0.045, 0.17);
-    taper(shin, navy, 0, -0.264, 0, 0.055, 0.055, 0.02);
+    contour(
+      thigh,
+      [
+        [-0.514, 0, navy],
+        [-0.489, 0.062, navy],
+        [-0.443, 0.076, navy],
+        [-0.394, 0.077, 0x344665],
+        [-0.376, 0.074, navy],
+        [-0.354, 0.069, skin],
+        [-0.295, 0.082, skin],
+        [-0.226, 0.092, skin],
+        [-0.218, 0.109, piping],
+        [-0.205, 0.111, navy],
+        [-0.18, 0.112, navy],
+        [-0.09, 0.119, navy],
+        [-0.007, 0.12, navy],
+        [0.066, 0.073, navy],
+        [0.084, 0, navy],
+      ],
+      1.145,
+    );
+    contour(
+      shin,
+      [
+        [-0.415, 0.039, 0xf1f6ff],
+        [-0.34, 0.047, 0xf1f6ff],
+        [-0.274, 0.057, color],
+        [-0.254, 0.06, accent],
+        [-0.239, 0.061, color],
+        [-0.222, 0.061, skin],
+        [-0.158, 0.066, skin],
+        [-0.113, 0.074, skin],
+        [-0.067, 0.065, navy],
+        [-0.049, 0.068, navy],
+        [0, 0.073, navy],
+        [0.042, 0.034, navy],
+      ],
+      1.1,
+    );
     let foot = group(shin, 0, -0.413, 0);
-    egg(foot, 0xf4f7ff, 0, 0.008, -0.054, 0.067, 0.065, 0.136);
-    egg(foot, navy, 0, -0.029, -0.056, 0.07, 0.031, 0.142);
-    egg(foot, accent, 0, 0.014, -0.013, 0.071, 0.034, 0.062);
-    egg(thigh, skin, u * 0.005, -0.286, 0, 0.086, 0.114, 0.082);
-    taper(thigh, navy, 0, -0.112, 0, 0.117, 0.107, 0.176, 1.19);
-    taper(thigh, navy, 0, -0.426, 0, 0.073, 0.07, 0.146, 1.15);
-    taper(thigh, 0x2e3b5a, 0, -0.37, 0, 0.074, 0.074, 0.014, 1.17);
-    egg(shin, skin, 0, -0.147, 0.012, 0.058, 0.095, 0.064);
-    taper(shin, 0xfafafa, 0, -0.305, 0, 0.055, 0.046, 0.2);
-    taper(shin, color, 0, -0.23, 0, 0.057, 0.056, 0.014);
-    egg(foot, 0xeef2f7, 0, -0.028, -0.059, 0.073, 0.021, 0.144);
-    egg(foot, navy, u * 0.057, 0.012, -0.055, 0.015, 0.017, 0.076).rotation.x =
-      -0.27;
-    egg(foot, color, u * 0.063, 0.021, -0.01, 0.01, 0.015, 0.044);
+    egg(foot, 0xf6fbff, 0, 0.008, -0.054, 0.071, 0.066, 0.143);
+    egg(foot, navy, 0, -0.034, -0.056, 0.074, 0.031, 0.15);
+    egg(foot, color, 0, 0.026, 0.028, 0.072, 0.053, 0.064);
+    egg(foot, accent, 0, 0.035, -0.035, 0.071, 0.038, 0.064);
+    egg(foot, piping, 0, -0.035, -0.067, 0.075, 0.017, 0.147);
+    egg(foot, color, u * 0.062, 0.008, -0.074, 0.014, 0.019, 0.071).rotation.x =
+      -0.44;
     for (let g of [arm, fore, hand, thigh, shin, foot]) pack(g);
     arms.push({ arm, fore, hand, u });
     legs.push({ thigh, shin, foot, u });
@@ -1467,6 +1654,12 @@ function sound(kind) {
     noise(1310, 0.128, 0.084, 1.75, 0, 27);
     return;
   }
+  if (kind === "clean") {
+    noise(3500, 0.055, 0.29, 0.44, 0, 0.9);
+    noise(670, 0.128, 0.24, 0.33, 0.004, 1.55);
+    noise(1450, 0.18, 0.085, 0.67, 0.064, 1.3);
+    return;
+  }
   let k = kind === "smash" ? 1 : kind === "block" ? 0.81 : 0.44;
   noise(2100, 0.096, 0.37 * k, 0.18);
   noise(380, 0.28, 0.39 * k, 0.5, 0.008, 3);
@@ -1497,7 +1690,7 @@ function bang(kind, s) {
     t: clock,
     big,
   };
-  if (big && !focus) freeze = 0.037;
+  if (big && !focus) freeze = 0.013;
 }
 function screen(v) {
   let q = v.clone().project(cam);
@@ -1522,7 +1715,8 @@ function effects() {
       vec.lerpVectors(f.from, f.to, t);
       vec.y += 4.905 * f.d * f.d * t * (1 - t) * f.gravity;
       let next = screen(vec);
-      c.globalAlpha = 0.48 * (1 - i / 14);
+      c.globalAlpha =
+        (burst?.clean && clock - burst.t < 0.22 ? 0.77 : 0.48) * (1 - i / 14);
       c.strokeStyle =
         phase === "dig" ? (owner < 0 ? "#66faff" : "#ffb241") : "#fffbea";
       c.lineWidth = Math.max(1, scale * (14 - i));
@@ -1533,6 +1727,51 @@ function effects() {
       last = next;
     }
     c.globalAlpha = 1;
+  }
+  if (phase === "hit" && owner === me && gestureMode() && aim.visible) {
+    const start = screen(flight.to),
+      end = screen(aim.position);
+    const stroke = strokeNow();
+    const editing = stroke && !stroke.done;
+    const soft = editing
+      ? stroke.soft
+      : (queue?.soft ?? pendingForBall()?.soft);
+    const tint =
+      outMargin(aim.position.x, aim.position.z) > 0
+        ? "#ff4357"
+        : soft
+          ? "#41ffed"
+          : "#ffdf48";
+    c.save();
+    if (editing || pendingForBall()) {
+      c.strokeStyle = tint;
+      c.globalAlpha = editing ? 0.8 : 0.48;
+      c.setLineDash([4, 6]);
+      c.lineWidth = 1.65;
+      c.beginPath();
+      c.moveTo(...start);
+      c.lineTo(...end);
+      c.stroke();
+      c.setLineDash([]);
+    }
+    // Mark the flanks of the target, leaving players visible at its centre.
+    c.globalAlpha = 0.92;
+    const pad = cl(w * 0.025, 14, 26);
+    c.beginPath();
+    for (const side of [-1, 1]) {
+      const x = end[0] + side * pad,
+        y = end[1];
+      c.moveTo(x + 4 * side, y - 3);
+      c.lineTo(x, y);
+      c.lineTo(x + 4 * side, y + 3);
+    }
+    c.strokeStyle = "#12234cb5";
+    c.lineWidth = 3.6;
+    c.stroke();
+    c.strokeStyle = tint;
+    c.lineWidth = 1.9;
+    c.stroke();
+    c.restore();
   }
   flightMark();
   if (focus && clip === 3) tactical(c);
@@ -1716,7 +1955,7 @@ function runStep(p, dt) {
       const a = u * (1 - u) * (1 - u) * span,
         b = u * u * (u - 1) * span,
         f = u * u * (3 - 2 * u);
-      const offset = 0.09 * Math.sin(pi * u) ** 2;
+      const offset = 0.062 * Math.min(1, span / 0.42) * Math.sin(pi * u) ** 2;
       p.x = mix(plan.fromX, X, f) + a * plan.inX + offset * sign;
       p.z =
         mix(plan.fromZ, sign * (Z + 0.364), f) +
@@ -1724,19 +1963,17 @@ function runStep(p, dt) {
         b * forward * sign;
     } else {
       p.x = X;
-      p.z =
-        sign *
-        (Z -
-          (t < 0.374
-            ? t * forward
-            : 0.374 * forward + 0.102 * smooth(0.374, 0.573, t)) +
-          0.148 * smooth(0.562, 0.741, t));
+      const travel =
+        t < 0.36
+          ? t * forward
+          : 0.36 * forward + 0.091 * (1 - Math.exp(-10 * (t - 0.36)));
+      p.z = sign * (Z - travel + 0.115 * smooth(0.565, 0.758, t));
     }
     p.vx = (p.x - x0) / dt;
     p.vz = (p.z - z0) / dt;
     const speed = Math.hypot(p.vx, p.vz);
     p.spd = mix(p.spd, cl(speed / 6.9, 0, 1), dt * 18);
-    p.step += dt * Math.min(25, speed * 3.88);
+    p.step += dt * Math.min(22, speed * 3.62);
     p.yaw =
       mix(
         plan.yaw,
@@ -1911,14 +2148,16 @@ function swingArms(p, t, weight) {
     let target = V(x, y, z);
     if (R) {
       let blend =
-        smooth(-0.066, -0.008, t) *
-        (1 - smooth(0.002, p.tip ? 0.143 : 0.059, t));
+        smooth(-0.101, -0.007, t) *
+        (1 - smooth(0.001, p.tip ? 0.153 : 0.095, t));
       let at = p.run.contact.clone().sub(p.r.position);
       at.applyQuaternion(p.r.quaternion.clone().invert())
         .divide(p.r.scale)
         .sub(arm.position.clone().applyQuaternion(body.quaternion));
       at.y -= 0.185;
       at.z += 0.088;
+      // A missed swing follows the normal arc instead of reaching across the body.
+      blend *= 1 - smooth(0.27, 0.765, Math.hypot(at.x, at.z + 0.22));
       target.lerp(at, blend);
       if (p.tip) {
         const soft = smooth(-0.044, 0.052, t) * (1 - smooth(0.079, 0.31, t));
@@ -2040,6 +2279,9 @@ function touchPose(p) {
   let turn = 0,
     lean = 0;
   if (dig) {
+    const settle = smooth(0.025, 0.17, t) * (1 - smooth(0.19, 0.48, t));
+    height -= settle * (0.046 + 0.048 * p.dive);
+    tilt -= settle * (0.06 + 0.082 * p.dive);
     height -= low * 0.108;
     tilt -= low * 0.265;
     lean = -y * 0.16 - low * y * 0.155;
@@ -2463,18 +2705,21 @@ function legsPose(p, y, up, bend, wide) {
     v = p.spd,
     walk = cl(v * 1.6, 0, 1),
     r = p.r;
-  const vx = (C * p.vx - S * p.vz) / Math.max(1, p.spd * 6.9),
-    vz = (S * p.vx + C * p.vz) / Math.max(1, p.spd * 6.9);
+  const gx = p.gaitX ?? 0,
+    gz = p.gaitZ ?? 0;
+  const inv = 1 / Math.max(1.25, Math.hypot(gx, gz));
+  const vx = (C * gx - S * gz) * inv,
+    vz = (S * gx + C * gz) * inv;
   for (let { u, thigh, shin, foot } of p.legs) {
     let a = p.step + (u > 0 ? pi : 0),
       phase = (((a / (pi * 2)) % 1) + 1) % 1;
     let support = 0.41,
       sw = cl((phase - support) / (1 - support), 0, 1),
-      lift = Math.sin(sw * pi) * walk * 0.195;
+      lift = Math.sin(sw * pi) ** 2 * walk * 0.182;
     let stride =
       walk *
       (phase < support ? 0.5 - phase / support : sw * sw * (3 - 2 * sw) - 0.5) *
-      0.68;
+      0.69;
     let dx = u * (wide * (1 - walk * 0.64)) + stride * vx,
       dz = u * (0.136 + 0.05 * Math.sin(p.n * 8)) * (1 - walk) + stride * vz;
     let dy = 0.064 - y + 0.016 + lift;
@@ -2482,7 +2727,7 @@ function legsPose(p, y, up, bend, wide) {
     if (p.contact?.kind === "dig") {
       const leanX = r.position.x - p.x,
         leanZ = r.position.z - p.z;
-      const plant = (u === 1 ? 0.65 : 0.36) / p.height;
+      const plant = (u === 1 ? 0.78 : 0.51) / p.height;
       dx -= (C * leanX - S * leanZ) * plant;
       dz -= (S * leanX + C * leanZ) * plant;
     }
@@ -2592,7 +2837,8 @@ function pose(p) {
     hit * mix(-0.83, 0.74, thrust) +
     0.2 * Math.sin(p.step) * walk +
     p.s * 0.115 * (1 - hit);
-  body.rotation.z = cl(-p.vx * 0.027 * s + p.sway, -0.285, 0.285) + hit * 0.1;
+  body.rotation.z =
+    cl(-(p.gaitX || 0) * 0.027 * s + p.sway, -0.285, 0.285) + hit * 0.1;
   head.rotation.x =
     -body.rotation.x * 0.73 +
     0.08 +
@@ -2745,7 +2991,8 @@ function pose(p) {
       spot = action.c.spot;
     const dx = spot.x - p.x,
       dz = spot.z + 0.827 * s - p.z;
-    const reach = smooth(-0.217, -0.013, t) * (1 - smooth(0.027, 0.287, t));
+    const reach =
+      smooth(-0.235, -0.013, t) * (1 - smooth(0.043, p.dive ? 0.41 : 0.33, t));
     const span = Math.min(
       1,
       (p.dive ? 0.56 : 0.38) / Math.max(0.01, Math.hypot(dx, dz)),
@@ -2755,7 +3002,10 @@ function pose(p) {
   }
   p.shade.position.set(r.position.x, 0.018, r.position.z);
   legsPose(p, y, up, bend, wide);
-  if (w && (p.run.automatic || p.run.plant)) attackLegs(p, t, y, w);
+  if (w && (p.run.automatic || p.run.plant)) {
+    const weight = p.run.automatic ? w : w * smooth(-0.4, -0.31, t);
+    attackLegs(p, t, y, weight);
+  }
   for (let { u, arm, fore } of arms) {
     const drive = walk * (1 - (action?.weight || 0));
     let ax =
@@ -3148,6 +3398,8 @@ function setup() {
     p.role = "base";
     p.contact = null;
     p.readiness = 0;
+    p.faceAt = undefined;
+    p.gaitX = p.gaitZ = 0;
     p.prepare = p.s !== server && p.n === 1 ? 1 : 0;
     p.opening = p.covering = 0;
     p.alert = p.s === server ? 0 : 1;
@@ -4325,6 +4577,25 @@ function strike(s, q, soft, a, timing = 0) {
     power > 0.83 &&
     cover > reach * 0.47 &&
     cover < reach * 0.83;
+  // A precise drive through the outside of the hands can be tooled off the block.
+  // Only the actual intercept, timing and block quality affect this decision.
+  const tool =
+    !cpu &&
+    !soft &&
+    q > 0.94 &&
+    power > 0.8 &&
+    Math.abs(x) > 3.22 &&
+    path.margin <= 0 &&
+    height > 0.54 &&
+    swing > 0.34 &&
+    reach > 0.06 &&
+    cover >= reach * 0.43 &&
+    cover <= reach * 0.98 &&
+    (bx - blocker.x) * x > 0;
+  if (tool) {
+    edge = true;
+    blocked = false;
+  }
   if (
     !soft &&
     has(blocker, 10) &&
@@ -4351,13 +4622,18 @@ function strike(s, q, soft, a, timing = 0) {
   if (!cpu) say(rating + "　" + name, 0.53);
   if (!soft && !blocked && power > 0.82 && burst && !focus) {
     burst.clean = true;
-    if (!online && !duo && !cpu) freeze = 0.054;
+    if (!cpu && q > 0.94) {
+      sound("clean");
+      if (!online && !duo) freeze = 0.021;
+    }
   }
   if (edge && Math.abs(x) > 2.94) {
     memory[-s].soft = 0;
     phase = "wipe";
     owner = s;
+    if (blocker.contact) blocker.contact.spot.set(bx, 2.98, 0);
     aerial(bx, 2.98, 0, 0.11);
+    flight.wipeSide = Math.sign(x) || 1;
     return;
   }
   if (!soft && blocked) {
@@ -4387,7 +4663,12 @@ function touched() {
   if (phase === "wipe") {
     bang("block", -s);
     phase = "wipeout";
-    aerial(4.75 * Math.sign(b.x || 1), 0.15, -s * 2.68, 0.48);
+    aerial(
+      4.75 * (flight.wipeSide || Math.sign(b.x || 1)),
+      0.15,
+      -s * 2.68,
+      0.48,
+    );
     return;
   }
   if (phase === "wipeout") {
@@ -4724,7 +5005,12 @@ function rallyRate() {
     return phase === "hit" && humanSide(owner) && rem < 0.54 ? 0.71 : 1;
   if (phase === "dig" && humanSide(owner) && timingWindow(owner))
     return mix(0.68, 1, smooth(0.33, 0.54, rem));
-  if (phase === "hit") return mix(0.54, 1, smooth(0.35, 0.65, rem));
+  if (phase === "hit") {
+    // Leave room for a late change of course. Both peers use the same clock.
+    const rate =
+      0.35 + 0.16 * smooth(0.095, 0.3, rem) + 0.49 * smooth(0.35, 0.65, rem);
+    return mix(rate, 1, smooth(0.12, 0, rem) * 0.12);
+  }
   if (phase === "set" && (online || owner === me))
     return mix(0.66, 1, smooth(0.31, 0.53, rem));
   return 1;
@@ -4765,9 +5051,19 @@ function tapAction(soft) {
   }
   play(soft);
 }
+function gestureCutoff(g) {
+  // A held shot is sampled only once. Allow for the input pipeline in a room.
+  return g.win === shotWindow
+    ? online
+      ? 0.087
+      : 0.012
+    : online
+      ? 0.185
+      : 0.097;
+}
 function commitTouch() {
   const g = strokeNow();
-  if (g?.hot && !g.done && rem <= (online ? 0.185 : 0.097)) finishStroke(g);
+  if (g?.hot && !g.done && rem <= gestureCutoff(g)) finishStroke(g);
   if (!pendingTouch || paused || focus || inDraft) return;
   const w = timingWindow(me),
     intent = pendingForBall();
@@ -4775,7 +5071,8 @@ function commitTouch() {
     pendingTouch = null;
     return;
   }
-  if (rem > w.commit) return;
+  if (rem > (g && !g.done && w === shotWindow ? gestureCutoff(g) : w.commit))
+    return;
   pendingTouch = null;
   if (g) g.done = true;
   play(intent.soft, me, true);
@@ -4988,7 +5285,7 @@ function giveRoom(dt) {
       let x = p.x - o.x,
         z = p.z - o.z,
         r2 = x * x + z * z;
-      if (r2 >= 0.84 * 0.84) continue;
+      if (r2 >= 0.96 * 0.96) continue;
       const free = (a) =>
         !a.run && a !== actor && a !== guard && a !== second && a.jump < 0.055;
       let left = free(p),
@@ -5024,8 +5321,8 @@ function giveRoom(dt) {
       const speed = Math.max(0, -(p.vx - o.vx) * x - (p.vz - o.vz) * z);
       const amount =
         Math.min(
-          dt * 6.25,
-          Math.max(0, 0.72 - d) + speed * dt * smooth(0.84, 0.66, d),
+          dt * 6.55,
+          Math.max(0, 0.76 - d) + speed * dt * smooth(0.96, 0.69, d),
         ) / (left && right ? 2 : 1);
       if (left) {
         p.x = cl(p.x + x * amount, -4.75, 4.75);
@@ -5084,6 +5381,9 @@ function step(dt) {
     p.alert +=
       dt * 8 * ((phase !== "point" && p.s !== owner ? 1 : 0) - p.alert);
     p.readiness += dt * 9 * (ready - p.readiness);
+    const gait = 1 - Math.exp(-dt * 21);
+    p.gaitX = mix(p.gaitX || 0, p.vx, gait);
+    p.gaitZ = mix(p.gaitZ || 0, p.vz, gait);
     if (phase === "hit" && actor === p && !p.run) planRun(p);
     if (p.run && runStep(p, dt)) {
       p.turnSpeed = p.brake = p.sway = 0;
@@ -5136,9 +5436,16 @@ function step(dt) {
         let ax = p.x - o.x,
           az = p.z - o.z,
           d = Math.hypot(ax, az);
-        if (d > 0.001 && d < 1.95) {
+        if (d > 0.001 && d < 2.09) {
           // Steer around a body about to cross the route instead of colliding and reversing.
           const closing = -(dx * ax + dz * az) / d;
+          // Yield before a passing player arrives, without changing human movement.
+          if (o === actor && d < 1.58) {
+            const cut =
+              cl((o.vx * ax + o.vz * az) / d, 0, 6) * smooth(1.58, 0.8, d);
+            dx += (ax / d) * 0.31 * cut;
+            dz += (az / d) * 0.31 * cut;
+          }
           if (closing > 0) {
             const cross = (dx * az - dz * ax) / d;
             const side = Math.abs(cross) > 0.08 ? Math.sign(cross) : 1;
@@ -5168,7 +5475,14 @@ function step(dt) {
       cap *= p.role === "short" || p.role === "cover" ? 0.95 : 0.81;
     if (p.contact && relative >= 0 && relative < 0.46) {
       const c = p.contact,
-        lock = c.kind === "block" ? 0.418 : c.kind === "set" ? 0.201 : 0.132;
+        lock =
+          c.kind === "block"
+            ? 0.418
+            : c.kind === "set"
+              ? 0.201
+              : p.dive
+                ? 0.206
+                : 0.147;
       cap *= smooth(lock, lock + 0.18, relative);
     }
     const sprint =
@@ -5230,7 +5544,7 @@ function step(dt) {
     p.z = p.s * cl((p.z + p.vz * dt) * p.s, 0.585, 9.54);
     let v = Math.hypot(p.vx, p.vz);
     p.spd = mix(p.spd, v / 6.9, dt * 19);
-    p.step += Math.min(25, v * 3.88) * dt;
+    p.step += Math.min(22, v * 3.68) * dt;
     let turn = cl((p.x - b.x) * p.s * 0.125 - p.vx * p.s * 0.13, -1.17, 1.17);
     if ((p === actor && phase === "hit") || (p === guard && phase === "hit"))
       turn *= 0.24;
@@ -5599,6 +5913,7 @@ try {
 const gestureMode = () => inputMode === "swipe" && thumbMode() && !focus;
 function selectControls(value, save = true) {
   inputMode = value;
+  document.body.classList.toggle("swipeInput", value === "swipe");
   swipe = null;
   resetStick();
   for (const b of document.querySelectorAll("[data-control]"))
@@ -5638,30 +5953,28 @@ function dragCourse(e, g) {
     d = Math.hypot(dx, dy);
   if (d < 8 && !g.moved) return;
   g.moved = true;
-  const radius = cl(innerHeight * 0.13, 38, 60);
   if (g.serve || g.win === shotWindow) {
     const soft = g.soft && !g.serve;
-    // Preserve the full range when a thumb starts near a screen edge.
-    const reach = cl(
-      (high ? innerWidth - g.x : innerHeight - g.y) - 10,
-      22,
-      radius,
-    );
-    const lateral = high ? dx : dy;
-    const span = lateral > 0 ? reach : radius;
+    // A fixed radius per viewport, independent of the initial thumb position.
+    // Ease out of the tap zone without stepping between two depths.
+    const radius = cl(innerHeight * 0.105, 34, 46);
+    const lateral = high ? dx : dy,
+      along = high ? dy : dx;
+    const gain = smooth(7, 18, d);
+    const side = cl(lateral / radius, -1.12, 1.12);
+    const x = side * (g.serve ? 3.65 : soft ? 3.74 : 4.12);
     const length = cl(
-      (Math.hypot(high ? dy : dx, (lateral * radius) / span) - 6) / radius,
+      (Math.hypot(along, lateral * 0.68) - 7) / (radius - 5),
       0,
-      1.13,
+      1.12,
     );
-    const side = cl(lateral / span, -1.12, 1.12);
-    const x = side * (g.serve ? 3.64 : soft ? 3.68 : 4.12);
     const depth = g.serve
-      ? 5.62 + length * 2.83
+      ? 5.55 + 3.12 * length
       : soft
-        ? 1.51 + 2.12 * length
-        : 4.52 + 3.94 * length;
-    aimed = { x, z: -me * depth };
+        ? 1.48 + 2.32 * length
+        : 5.14 + 3.55 * length;
+    const origin = g.base;
+    aimed = { x: mix(origin.x, x, gain), z: mix(origin.z, -me * depth, gain) };
     course = servePick = 0;
     if (g.serve) resetServeGauge();
   } else if (g.win === setWindow) {
@@ -5737,19 +6050,24 @@ for (const id of ["action", "alt"]) {
       originalWall: wall?.choice,
     });
     el.setPointerCapture(e.pointerId);
+    g.base = aimed || { x: 0, z: -me * (serve ? 7.13 : soft ? 2.36 : 6.43) };
     if (serve) return;
     if (win === setWindow && !passPick) passPick = 1;
-    if (
-      win === shotWindow &&
-      (!aimed || (pendingForBall() && pendingTouch.soft !== soft && !courtAim))
-    ) {
-      aimed = { x: 0, z: -me * (soft ? 2.36 : 6.43) };
+    if (win === shotWindow) {
+      const current = queue || pendingForBall();
+      if (current && current.soft !== soft && !courtAim) {
+        g.base = {
+          x: cl(g.base.x, -3.85, 3.85),
+          z: -me * (soft ? 2.36 : 6.43),
+        };
+      }
+      aimed = g.base;
       course = 0;
     }
     if (!g.hot) tapAction(soft);
     else {
       pendingTouch = null;
-      if (rem <= (online ? 0.185 : 0.097)) finishStroke(g);
+      if (rem <= gestureCutoff(g)) finishStroke(g);
     }
   };
   el.onpointermove = (e) => {
@@ -5784,7 +6102,9 @@ function gestureHud(ready, can, bat, blocking) {
       gestureMode() &&
       !paused &&
       !inDraft &&
-      (ready || (can && phase !== "dig"));
+      (ready || (can && phase !== "dig")) &&
+      (!queue || queue.reserved) &&
+      !defense;
   guide.hidden = !active;
   if (!active) return;
   const g = strokeNow();
@@ -5824,13 +6144,20 @@ function gestureHud(ready, can, bat, blocking) {
     hint = high
       ? "← 左　右 →　長く引くと深く"
       : "↑ 奥側　↓ 手前側　長く引くと深く";
-    if (g?.moved && aimed && !queue)
+    if (g?.moved && aimed && !g.done) {
+      const lane =
+        Math.abs(aimed.x) < 1.2
+          ? "中央"
+          : aimed.x * flight.to.x > 0
+            ? "ストレート"
+            : "クロス";
       text(
         "title",
         outMargin(aimed.x, aimed.z) > 0
           ? "ラインの外"
-          : (g.soft ? "フェイント" : "スパイク") + "　狙いを調整中",
+          : (g.soft ? "フェイント" : "スパイク") + "　" + lane,
       );
+    }
   }
   if (guide.textContent !== hint) guide.textContent = hint;
   guide.classList.toggle("tracking", !!g && !g.done);
@@ -6366,12 +6693,19 @@ function render() {
       "1P　WASD ＋ Space / 左Shift　　 2P　矢印 ＋ Enter / 右Shift",
     );
   aim.visible = ready || bat;
-  let a = queue?.aim ?? aimAt();
+  const activeStroke = bat && strokeNow();
+  const editing =
+    activeStroke && !activeStroke.done && activeStroke.win === shotWindow;
+  const previewTip =
+    bat &&
+    (editing ? activeStroke.soft : (queue?.soft ?? pendingForBall()?.soft));
+  let a = editing ? aimAt(previewTip) : (queue?.aim ?? aimAt(previewTip));
   aim.position.set(a.x, 0.032, a.z);
   aimCore.visible = aim.visible;
   aimCore.position.copy(aim.position);
   aimCore.scale.setScalar(1 + Math.sin(clock * 8) * 0.22);
-  target.visible = timer.visible = can;
+  target.visible = timer.visible =
+    can && !(bat && actor.run && (actor.run.plant || actor.jump > 0.02));
   if (can) {
     const goal = receiverGoal(blocking ? guard : actor);
     target.position.set(goal.x, 0.032, goal.z);
@@ -6380,7 +6714,7 @@ function render() {
   }
   let isTip = bat && queue?.soft;
   tipTarget.visible = tipCenter.visible =
-    bat && !queue && (!aimed || Math.abs(aimed.z) > 4.55);
+    bat && !gestureMode() && !queue && (!aimed || Math.abs(aimed.z) > 4.55);
   let tipAim = aimAt(true);
   tipTarget.position.set(tipAim.x, 0.052, tipAim.z);
   tipCenter.position.copy(tipTarget.position);
@@ -6499,6 +6833,8 @@ function render() {
         : d > -0.36
           ? 0xffde55
           : 0x80fff6;
+    if (bat && gestureMode() && !danger)
+      tint = previewTip ? 0x42fff0 : 0xffde46;
     aim.material.color.setHex(tint);
     aimCore.material.color.setHex(tint);
     aim.scale.setScalar(danger ? 1.19 : 1);
@@ -6747,6 +7083,8 @@ function resetFilm() {
   people.forEach((p, i) => {
     p.step = i * 0.81;
     p.col = undefined;
+    p.facing = undefined;
+    p.faceAt = undefined;
   });
   clearReads();
   server = owner = 1;
@@ -7495,7 +7833,7 @@ function openRoom(id, resume = false) {
       location.host +
       "/live/" +
       id +
-      "?v=8";
+      "?v=9";
     conn = resume
       ? new WebSocket(address, ["court-v5", "seat." + seat])
       : new WebSocket(address);

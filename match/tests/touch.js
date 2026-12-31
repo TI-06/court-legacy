@@ -600,7 +600,11 @@ window.swipeLab = () => {
   emit("down");
   emit("move", 0, -35);
   reserve();
-  ok(queue?.reserved && queue.aim.x < 0, "held shot beats movement");
+  ok(!queue && pendingForBall(), "held shot is editable until impact");
+  emit("move", 0, 32);
+  rem = 0.01;
+  commitTouch();
+  ok(queue?.reserved && queue.aim.x > 0, "held shot beats movement");
   setup();
   emit("up", 0, -35);
   ok(!aimed && !pendingTouch, "old finger ignored");
@@ -650,4 +654,144 @@ window.swipeLab = () => {
   render();
   ok(gestureMode() && $("serveLane").hidden, "swipe restored");
   return { checks, order };
+};
+
+// Real pointer handlers with the simulation clock under test control.
+window.courseLab = () => {
+  const check = (x, msg) => {
+    if (!x) throw Error(msg);
+  };
+  const el = $("action");
+  el.setPointerCapture = () => {};
+  const fire = (kind, dy = 0, offset = 0, dx = 0) => {
+    el.dispatchEvent(
+      new PointerEvent("pointer" + kind, {
+        pointerType: "touch",
+        pointerId: 42,
+        clientX: 764 + dx,
+        clientY: 321 + offset + dy,
+        cancelable: true,
+      }),
+    );
+  };
+  selectControls("swipe");
+  $("lobby").hidden = true;
+  inDraft = paused = training = stop = high = false;
+  four = true;
+  function up(s) {
+    server = s;
+    setup();
+    owner = s;
+    ball.position.set(0.5 * s, 2.1, 1.3 * s);
+    lift(s, at(s, 1), 1, -0.82, false);
+  }
+  const local = [];
+  for (const at of [0.55, 0.285, 0.135, 0.089]) {
+    for (const sign of [-1, 1]) {
+      for (const offset of [-12, 0, 12]) {
+        up(1);
+        rem = at;
+        fire("down", 0, offset);
+        for (let i = 1; i <= 40; i++) {
+          fire("move", sign * i * 0.75, offset);
+          commitTouch();
+          rem -= 0.005 * 0.76 * rallyRate();
+        }
+        fire("up", 30 * sign, offset);
+        rem = 0.011;
+        commitTouch();
+        check(queue && queue.aim.x * sign > 2.9, "wrong swipe at " + at);
+        check(
+          (at > 0.34 && queue.reserved) || queue.q === 1,
+          "press timing changed",
+        );
+        local.push([Math.abs(queue.aim.x), queue.aim.z]);
+      }
+    }
+  }
+  check(
+    local.every((a) => a[0] === local[0][0] && a[1] === local[0][1]),
+    "asymmetric gesture",
+  );
+  up(1);
+  fire("down");
+  fire("move", 7);
+  const idle = aimed;
+  fire("move", 8);
+  check(
+    Math.hypot(idle.x - aimed.x, idle.z - aimed.z) < 0.05,
+    "tap dead zone jump",
+  );
+  fire("up", 8);
+  up(1);
+  fire("down");
+  fire("move", -31);
+  fire("move", 30);
+  fire("up", 30);
+  rem = 0.18;
+  commitTouch();
+  check(queue.aim.x > 2.9, "cutback lost");
+  const base = queue.aim;
+  fire("down");
+  fire("up");
+  check(!queue.reserved && base.x === queue.aim.x, "tap changed course");
+  // A near-net landing should bend the torso, not slide the entire player.
+  const p = at(1, 1);
+  p.x = 0;
+  p.z = 0.745;
+  p.yaw = 0;
+  p.r.position.set(0, 0.7, p.z);
+  p.r.rotation.y = 0;
+  p.body.rotation.set(-0.82, 0, 0);
+  protectNet(p);
+  const center = V(0, 0.738, -0.031)
+    .applyQuaternion(p.body.quaternion)
+    .multiply(p.r.scale)
+    .applyQuaternion(p.r.quaternion)
+    .add(p.r.position);
+  check(
+    center.z > 0.29 * p.height + 0.058 && p.r.position.z === p.z,
+    "net landing",
+  );
+  let delayed = 0;
+  for (const role of [1, -1]) {
+    me = role;
+    beginMatch([
+      [5, 7, 0, 18],
+      [17, 13, 6, 16],
+    ]);
+    clearInterval(pump);
+    game.tick = 60;
+    game.sent = 60;
+    $("curtain").hidden = true;
+    for (const sign of [-1, 1]) {
+      for (const at of [0.145, 0.205, 0.366]) {
+        up(role);
+        rem = at;
+        flight.t = dur - rem;
+        fire("down");
+        const packets = [];
+        for (let i = 0; i < 20 && !queue && rem > 0.01; i++) {
+          fire("move", sign * Math.min(i * 10, 30));
+          if (i === 3) fire("up", sign * 30);
+          packets.push(frame());
+          const zero = [0, 0, 0, 0, 0, 0, 0, 0, stage, 0, 0];
+          const sent = packets.length > 3 ? packets.shift() : zero;
+          stepping = true;
+          runBoth(...(role === 1 ? [sent, zero] : [zero, sent]));
+          for (let j = 0; j < 5; j++) step(0.0076 * rallyRate());
+          stepping = false;
+        }
+        check(
+          queue &&
+            queue.q > 0.99 &&
+            queue.aim.x * sign > 2.8 &&
+            queue.aim.z * role < 0,
+          "delayed spike " + role + " " + at,
+        );
+        delayed++;
+      }
+    }
+  }
+  return { local: local.length, delayed };
 };
