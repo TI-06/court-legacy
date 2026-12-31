@@ -3127,7 +3127,7 @@ function incoming(s, x, z, d, strength, kind = "serve") {
     );
     flight.load =
       pace *
-      (0.42 + 0.23 * strain - 0.24 * dial(actor, 2) - 0.135 * (level - 1));
+      (0.46 + 0.2 * strain - 0.215 * dial(actor, 2) - 0.05 * (level - 1));
   }
   if (kind === "tip") {
     let f = Math.abs(flight.from.z) / (Math.abs(flight.from.z) + Math.abs(z));
@@ -4161,7 +4161,8 @@ function touched() {
   if (!fail && phase === "dig" && !human) {
     const load = flight.load || 0;
     const error =
-      cl(load - 0.45, 0, 0.574) + 0.41 * cl(flight.pressure + 0.5, 0, 1);
+      cl(load - 0.425, 0, 0.574) + 0.41 * cl(flight.pressure + 0.5, 0, 1);
+    if (load) q += 0.24 * (q - 0.825 - 0.075 * dial(p, 2));
     q = cl(q - error, 0.04, 1);
     if (load && q < 0.2) {
       bang("pass", s);
@@ -6407,6 +6408,7 @@ bindAll("lessons", (i) => {
 });
 bindAll("wallLane", (i) => chooseLane(i + 1, 1));
 const reasons = {
+  timeout: "復帰できる時間を過ぎました。新しいルームで対戦してください。",
   revision: "対戦バージョンが違います。2人ともページを再読み込みしてください。",
   full: "このルームは満員か、対戦中です。",
   missing: "ルームが見つかりません。番号を確認してください。",
@@ -6427,7 +6429,14 @@ function lobby(v = "") {
   high = innerWidth / innerHeight <= 1.1;
   const old = link;
   link = null;
-  if (old) old.close();
+  if (old) {
+    if (old.readyState === 1 && game && !game.ended)
+      old.send(JSON.stringify({ type: "leave" }));
+    old.close(4000, "Leave");
+  }
+  clearTimeout(retry);
+  clearTimeout(deadline);
+  seat = "";
   clearTimeout(connectTimer);
   clearInterval(pump);
   game = null;
@@ -6467,33 +6476,99 @@ function lobby(v = "") {
     .forEach((s) => s.classList.remove("mine"));
   message(v || "友だちと遊ぶときは、同じ番号で入室", !!v);
 }
-function openRoom(id) {
+let seat = "",
+  retry,
+  deadline;
+function holdGame(ms = 20000, partner = false) {
+  const g = game;
+  if (!g || g.ended) return;
+  const now = Date.now();
+  g.until = Math.min(g.until || Infinity, now + ms);
+  clearTimeout(deadline);
+  deadline = setTimeout(
+    () => {
+      if (game === g && g.until) lobby(reasons.timeout);
+    },
+    Math.max(0, g.until - now),
+  );
+  resetStick();
+  key = {};
+  swipe = null;
+  curtain(
+    partner ? "相手の通信を待っています" : "通信が切れました",
+    "自動で再接続中…",
+  );
+}
+function redial(conn) {
+  if (link !== conn) return;
+  if (!seat || !game || game.ended) return lobby(reasons.lost);
+  const g = game;
+  link = null;
+  clearTimeout(connectTimer);
+  if (conn && conn.readyState < 2) conn.close(4011, "Retry");
+  holdGame();
+  clearTimeout(retry);
+  retry = setTimeout(
+    () => {
+      if (game === g && g.until && !link) openRoom(room, true);
+    },
+    Math.min(2100, 450 * (1 + g.attempts++)),
+  );
+}
+function resumeGame() {
+  const g = game;
+  if (!g || g.ended) return;
+  clearTimeout(deadline);
+  clearTimeout(connectTimer);
+  clearTimeout(retry);
+  g.until = 0;
+  g.attempts = 0;
+  g.next = g.nextPart = g.last = performance.now();
+  // Retain a bounded overlap. The receiver discards processed ticks, and
+  // replay never restarts the five substeps of a partially consumed input.
+  for (const packet of g.local.values()) send(packet);
+  if (g.finished) {
+    curtain(
+      (scores[0] > scores[1] ? 1 : -1) === me ? "勝利" : "敗北",
+      scores.join("　−　"),
+    );
+    send({ type: "end" });
+  } else if (g.tick < 60) {
+    curtain("通信が戻りました", String(Math.ceil((60 - g.tick) / 20)), true);
+  } else {
+    $("curtain").hidden = true;
+    say("対戦再開", 0.8);
+  }
+}
+function openRoom(id, resume = false) {
   if (link) return;
   let conn;
   try {
-    conn = new WebSocket(
+    const address =
       (location.protocol === "https:" ? "wss:" : "ws:") +
-        "//" +
-        location.host +
-        "/live/" +
-        id +
-        "?v=4",
-    );
+      "//" +
+      location.host +
+      "/live/" +
+      id +
+      "?v=5";
+    conn = resume
+      ? new WebSocket(address, ["court-v5", "seat." + seat])
+      : new WebSocket(address);
   } catch {
-    return lobby("接続できませんでした。");
+    return resume ? redial(null) : lobby("接続できませんでした。");
   }
   link = conn;
   message("接続中…");
   for (let k of ["cpuGame", "make", "join"]) $(k).disabled = true;
-  connectTimer = setTimeout(() => {
-    if (link === conn && !room) lobby(reasons.lost);
-  }, 12000);
-  conn.onclose = () => {
-    if (conn === link) lobby(reasons.lost);
-  };
+  connectTimer = setTimeout(
+    () => {
+      if (link === conn) resume ? redial(conn) : lobby(reasons.lost);
+    },
+    resume ? 3800 : 12000,
+  );
+  conn.onclose = () => redial(conn);
   conn.onerror = () => {
-    if (conn === link)
-      lobby("接続に失敗しました。通信環境を確認してください。");
+    if (conn === link) redial(conn);
   };
   conn.onmessage = (e) => {
     if (conn !== link) return;
@@ -6523,8 +6598,18 @@ function openRoom(id) {
       peers = m.ready;
       if (inDraft) updateRoom();
     }
-    if (m.type === "start") beginMatch(m.teams);
+    if (m.type === "start") {
+      seat = m.key;
+      beginMatch(m.teams);
+    }
+    if (m.type === "hold") {
+      clearTimeout(connectTimer);
+      holdGame(m.ms, true);
+    }
+    if (m.type === "resumed") resumeGame();
     if (m.type === "finished") {
+      clearTimeout(deadline);
+      seat = "";
       peers = [false, false];
       if (game) {
         game.ended = true;
@@ -6602,6 +6687,8 @@ function beginMatch(teams) {
   trio = false;
   high = false;
   game = {
+    attempts: 0,
+    until: 0,
     remaining: 0,
     nextPart: 0,
     local: new Map(),
@@ -6721,9 +6808,9 @@ function runBoth(first, secondPacket) {
 }
 function advance() {
   const g = game;
-  if (!g || g.finished) return;
+  if (!g || g.finished || g.until) return;
   const now = performance.now();
-  if (now - g.last > 13000) return lobby(reasons.lost);
+  if (now - g.last > 5500) return redial(link);
   if (now - g.last > 1900 && g.tick >= 60 && $("curtain").hidden)
     text("flash", "通信待ち…");
   if (now >= g.next && g.sent < g.tick + 4) {
@@ -6747,7 +6834,7 @@ function advance() {
         const j = g.tick++,
           a = g.local.get(j),
           b = g.remote.get(j);
-        g.local.delete(j);
+        g.local.delete(j - 12);
         g.remote.delete(j);
         if (g.tick < 60) {
           text("countdown", String(Math.ceil((60 - g.tick) / 20)));
@@ -6790,7 +6877,7 @@ $("home").onclick =
   $("leaveNow").onclick =
     () => lobby();
 $("quit").onclick = () => {
-  if (!game?.finished && game.tick >= 60)
+  if (!game?.finished && !game?.until && game.tick >= 60)
     curtain("試合は進行中です", "退出しますか？", false, true);
 };
 $("cancelQuit").onclick = () => ($("curtain").hidden = true);

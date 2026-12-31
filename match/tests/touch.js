@@ -324,8 +324,7 @@ window.checkMotion = () => {
   for (const p of people) if (p.r.visible) animate(p, "", 2);
   point(1, "スパイク決定");
   let won = 0,
-    lost = 0,
-    peak = 0;
+    lost = 0;
   for (let i = 0; i < 180; i++) {
     step(0.01);
     for (const p of people)
