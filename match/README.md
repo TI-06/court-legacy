@@ -27,7 +27,6 @@ node rebuild.mjs
 
 Worker公開前の確認には `node --check worker.mjs && node --check site/match.js` と `npx wrangler deploy --dry-run` を使います。
 
-
 ## タイミングの回帰テスト
 
 上記の依存関係と Python 版 Playwright を使用します。配信用フォルダや試合データは変更しません。
