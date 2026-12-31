@@ -312,3 +312,61 @@ window.stickDig = () => {
   }
   return out;
 };
+window.checkMotion = () => {
+  inDraft = paused = stop = training = false;
+  $("lobby").hidden = true;
+  server = 1;
+  setup();
+  step(0.01);
+  const first = at(1, 0),
+    f = at(-1, 0);
+  let min = 9;
+  for (const p of people) if (p.r.visible) animate(p, "", 2);
+  point(1, "スパイク決定");
+  let won = 0,
+    lost = 0,
+    peak = 0;
+  for (let i = 0; i < 180; i++) {
+    step(0.01);
+    for (const p of people)
+      if (p.r.visible) {
+        pose(p);
+        protectNet(p);
+        p.r.updateMatrixWorld(true);
+        p.r.traverse((o) => {
+          if (!o.matrixWorld.elements.every(Number.isFinite))
+            throw Error("invalid pose");
+        });
+        const h = V(0, 0.738, -0.031)
+          .applyQuaternion(p.body.quaternion)
+          .multiply(p.r.scale)
+          .applyQuaternion(p.r.quaternion);
+        min = Math.min(min, (p.r.position.z + h.z) * p.s - 0.29 * p.height);
+      }
+    won = Math.max(won, ...first.arms.map((a) => a.arm.rotation.x));
+    lost = Math.min(lost, f.body.rotation.x);
+  }
+  function setTime(id, quick) {
+    lineups[0][1] = id;
+    setup();
+    const p = at(1, 1);
+    ball.position.set(0.5, 2.1, 1.3);
+    lift(1, p, 1, 0.9, quick);
+    return dur;
+  }
+  const normal = setTime(8, false),
+    highBall = setTime(1, false),
+    fast = setTime(3, true),
+    usual = setTime(8, true);
+  if (
+    highBall - normal < 0.2 ||
+    usual - fast < 0.14 ||
+    min < 0.058 ||
+    won < 1.8 ||
+    lost > -0.31
+  )
+    throw Error(
+      JSON.stringify({ highBall, normal, fast, usual, min, won, lost }),
+    );
+  return { won, lost, normal, highBall, usual, fast };
+};

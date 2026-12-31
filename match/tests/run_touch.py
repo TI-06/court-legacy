@@ -47,7 +47,7 @@ def run():
                 HTMLCanvasElement.prototype.getContext=function(kind,...args){
                   return kind==='webgl2'?null:get.call(this,kind,...args)
                 };""")
-            for test in ["stickDig","sample","testWindows", "netLab", "verifyOnline"]:
+            for test in ["checkMotion","stickDig","sample","testWindows", "netLab", "verifyOnline"]:
                 page.goto(URL)
                 result = page.evaluate(f"{test}()")
                 print(test, result)

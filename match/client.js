@@ -1807,9 +1807,11 @@ const trunk = [
   [0.209, 0.872, -0.544, 0.841, 0.065],
   [0.333, 0.86, -0.385, 0.552, 0.019],
   [0.419, 0.804, -0.29, 0.337, 0],
-  [0.528, 0.596, -0.637, 0.18, -0.068],
-  [0.635, 0.646, -0.499, 0.151, -0.036],
-  [0.732, 0.749, -0.31, 0.1, 0],
+  [0.466, 0.671, -0.508, 0.222, -0.057],
+  [0.512, 0.578, -0.643, 0.165, -0.085],
+  [0.583, 0.622, -0.536, 0.132, -0.039],
+  [0.68, 0.726, -0.354, 0.104, 0.014],
+  [0.737, 0.737, -0.326, 0.096, 0],
 ];
 // Wrist targets are in the athlete's frame, relative to the shoulder, with the elbow on an anatomically constrained side.
 const rightKeys = [
@@ -2410,6 +2412,8 @@ function legsPose(p, y, up, bend, wide) {
     const k = cl(up * 2.3, 0, 1);
     const wall = p.contact?.kind === "block",
       platform = p.contact?.kind === "dig";
+    dx += u * 0.065 * p.brake;
+    dz -= u * 0.039 * p.brake;
     if (platform) dz += u * cl(clock - p.contact.at + 0.32, 0, 0.32) * 0.29;
     dx = mix(dx, u * 0.11, k);
     dy = mix(dy, wall ? -0.807 : -0.637 + u * 0.052, k);
@@ -2478,6 +2482,7 @@ function pose(p) {
     relax = phase === "point" ? ease((1.85 - wait) * 3) : 0;
   let crouch = cl(
     0.32 +
+      0.205 * p.brake +
       p.readiness * 0.176 +
       alert * 0.15 +
       0.07 * Math.sin(p.n * 3.75) +
@@ -2510,12 +2515,13 @@ function pose(p) {
     hit * mix(-0.83, 0.74, thrust) +
     0.2 * Math.sin(p.step) * walk +
     p.s * 0.115 * (1 - hit);
-  body.rotation.z = cl(-p.vx * 0.033 * s, -0.23, 0.23) + hit * 0.1;
+  body.rotation.z = cl(-p.vx * 0.027 * s + p.sway, -0.285, 0.285) + hit * 0.1;
   head.rotation.x =
     -body.rotation.x * 0.73 +
     0.08 +
     cl((ball.position.y - 1.5) * 0.13, -0.1, 0.31);
-  head.rotation.y = -body.rotation.y * 0.62;
+  head.rotation.y =
+    -body.rotation.y * 0.62 + cl(p.turnSpeed * 0.046, -0.27, 0.27);
   r.rotation.y = (s === 1 ? 0 : pi) + p.yaw;
   let y =
     0.083 +
@@ -2563,6 +2569,24 @@ function pose(p) {
     );
     head.rotation.y = mix(head.rotation.y, -body.rotation.y * 0.44, f);
   }
+  // Finish the stroke and land first. Offset each teammate's reaction.
+  const won = p.s === server,
+    variant = (p.n + scores[0] + 2 * scores[1]) % 3;
+  const since = 1.85 - wait - 0.065 * ((p.n + 1) % 4);
+  const settle =
+    relax * (1 - w) * (1 - (action?.weight || 0)) * (1 - smooth(0, 0.16, up));
+  const react =
+    settle * smooth(0.09, 0.37, since) * (1 - smooth(1.03, 1.64, since));
+  const pump =
+    react * smooth(0.24, 0.46, since) * (1 - smooth(0.55, 0.84, since));
+  if (react) {
+    y += won ? 0.035 * react - 0.049 * pump : -0.074 * react;
+    body.rotation.x += won ? 0.18 * react - 0.27 * pump : -0.22 * react;
+    body.rotation.z +=
+      (p.n % 2 ? 1 : -1) * (won ? 0.105 * pump : 0.065 * react);
+    head.rotation.x += won ? 0.11 * react - 0.19 * pump : -0.33 * react;
+    head.rotation.y += cl(p.x * s * 0.16, -0.45, 0.45) * react;
+  }
   r.position.set(p.x, height * y + up, p.z);
   p.shade.position.set(p.x, 0.018, p.z);
   legsPose(p, y, up, bend, wide);
@@ -2601,10 +2625,15 @@ function pose(p) {
       el = u === -1 ? 0.62 : 0.55;
       az = -u * 0.13;
     }
-    if (relax && p.s === server) {
-      ax = mix(ax, 2.4 + u * 0.32, relax);
-      el = mix(el, 0.78, relax);
-      az = mix(az, 0.74 * u, relax);
+    if (react) {
+      const raised = won && (variant === 0 || u === (variant === 1 ? 1 : -1));
+      ax =
+        mix(ax, raised ? 2.54 : won ? 0.35 : -0.32, react) -
+        (raised ? 1.36 : 0) * pump;
+      el =
+        mix(el, raised ? 0.58 : won ? 1.21 : 0.24, react) +
+        (raised ? 1.31 : 0) * pump;
+      az = mix(az, u * (raised ? 0.55 : won ? 0.34 : 0.105), react);
     }
     arm.rotation.set(ax, 0, az, "ZXY");
     fore.rotation.x = el;
@@ -2911,8 +2940,7 @@ function setup() {
     p.dive = p.jump = p.vx = p.vz = p.delay = p.takeoff = p.gather = 0;
     p.tip = false;
     p.victory = false;
-    p.react = 0;
-    p.sway = 0;
+    p.brake = p.turnSpeed = p.sway = 0;
     p.x = p.tx = p.hx;
     p.z = p.tz = p.hz;
     p.spd = p.yaw = 0;
@@ -2970,6 +2998,10 @@ function feedBall() {
     if (g) g.contact.at = clock + dur + (g === guard ? 0.085 : 0.126);
 }
 function point(w, txt) {
+  for (const p of people) {
+    p.tx = p.x;
+    p.tz = p.z;
+  }
   pendingTouch = null;
   sound("point");
   scores[w === 1 ? 0 : 1]++;
@@ -3131,7 +3163,7 @@ function lift(s, p, q, u, quick) {
   stance();
   quality = (quality + q) / 2;
   if (has(p, 8) && Math.abs(u) > 0.24) {
-    quality = Math.max(quality, 0.96);
+    quality = Math.max(quality, 0.995);
     proc(p);
   }
   phase = "hit";
@@ -3186,11 +3218,11 @@ function lift(s, p, q, u, quick) {
       : 1.215;
   if (!focus) airTime += 0.066 * dial(p, 3);
   if (!quick && has(p, 1)) {
-    airTime += 0.24;
+    airTime += 0.33;
     proc(p);
   }
   if (quick && has(p, 3)) {
-    airTime -= 0.15;
+    airTime -= 0.19;
     proc(p);
   }
   if (blockLab()) airTime = 1.68;
@@ -3798,11 +3830,22 @@ function launch() {
   let time =
     (human && !safe ? 1.36 - 0.2 * quality : 1.46) * (1 - 0.1 * dial(actor, 1));
   if (fast || float) proc(actor);
-  sendPath(servePath(s, a, safe, meter), time * (fast ? 0.79 : 1));
+  sendPath(servePath(s, a, safe, meter), time * (fast ? 0.74 : 1));
   impact = 0.09;
   if (float && (phase === "dig" || phase === "serveTest")) {
     flight.bend = -Math.sign(flight.to.x || s) * 0.92;
     flight.start = Math.abs(flight.from.z / (flight.from.z - flight.to.z));
+    // A floater draws the receiver away before the late correction.
+    if (phase === "dig" && !humanSide(owner)) {
+      flight.load = cl(
+        0.79 -
+          0.19 * dial(actor, 2) -
+          0.09 * (level - 1) +
+          0.045 * dist(actor, actor.tx, actor.tz),
+        0.46,
+        1.14,
+      );
+    }
   }
 }
 function strike(s, q, soft, a, timing = 0) {
@@ -3811,11 +3854,11 @@ function strike(s, q, soft, a, timing = 0) {
   let cpu = !humanSide(s),
     power = cl(q * 0.68 + quality * 0.32 + 0.087 * dial(actor, 0), 0, 1);
   if (has(actor, 4) && !soft && Math.abs(a.x) > 3.28) {
-    timing *= 0.44;
+    timing *= 0.28;
     proc(actor);
   }
   if (soft && has(actor, 14)) {
-    a = { ...a, z: -s * Math.min(1.63, Math.abs(a.z)) };
+    a = { ...a, z: -s * Math.min(1.42, Math.abs(a.z)) };
     proc(actor);
   }
   const path = attackPath(s, q, soft, a, timing, power);
@@ -3829,11 +3872,11 @@ function strike(s, q, soft, a, timing = 0) {
   const lane = Math.abs(x) < 1.2 ? 3 : x * ball.position.x >= 0 ? 1 : 2;
   if (!soft) {
     if ((has(actor, 0) && lane === 2) || (has(actor, 17) && lane === 1)) {
-      t *= 0.81;
+      t *= 0.745;
       proc(actor);
     }
     if (has(actor, 6) && flight.quick) {
-      t *= 0.74;
+      t *= 0.7;
       proc(actor);
     }
   }
@@ -3874,7 +3917,7 @@ function strike(s, q, soft, a, timing = 0) {
     clock - blocker.contact.command < 0.115
   ) {
     height = Math.max(height, Math.abs(blocker.z) < 0.91 ? 0.82 : 0);
-    reach *= 1.41;
+    reach *= 1.58;
     swing = Math.max(swing, 0.9);
     proc(blocker);
   }
@@ -3882,11 +3925,11 @@ function strike(s, q, soft, a, timing = 0) {
     called === lane &&
     ((lane === 1 && has(blocker, 7)) || (lane === 2 && has(blocker, 13)));
   if (!soft && specialist) {
-    reach = reach * 1.45 + 0.19 * swing;
+    reach = reach * 1.58 + 0.245 * swing;
     if (swing) proc(blocker);
   }
   if (!soft && has(actor, 2) && power > 0.84) {
-    reach *= 0.53;
+    reach *= 0.42;
     proc(actor);
   }
   if (human && defense && !focus) {
@@ -3918,7 +3961,7 @@ function strike(s, q, soft, a, timing = 0) {
     (!blocked || edge)
   ) {
     blocked = false;
-    t *= 1.48;
+    t *= 1.65;
     edge = false;
     proc(blocker);
   }
@@ -4079,16 +4122,16 @@ function touched() {
     q = cl(q + 0.079 * dial(p, 3), 0.08, 1);
   }
   if (cmd && phase === "dig" && flight.kind === "spike" && has(p, 16)) {
-    reach += 0.22;
-    q = Math.max(0.94, q);
+    reach += 0.34;
+    q = Math.max(0.96, q);
     if (miss <= reach) proc(p);
   }
   if (cmd && phase === "dig" && (cmd.soft || p.dive) && has(p, 18)) {
-    reach += 0.56;
+    reach += 0.72;
     if (miss <= reach) proc(p);
   }
   if (cmd && phase === "set" && has(p, 11)) {
-    reach += 0.61;
+    reach += 0.76;
     if (miss > 0.72 && miss <= reach) proc(p);
   }
   let fail = !cmd || miss > reach || cut;
@@ -4164,7 +4207,7 @@ function touched() {
     say(q > 0.83 ? "PERFECT" : q > 0.45 ? "GOOD" : "EARLY", 0.51);
   }
   if (phase === "dig" && has(p, 16) && flight.kind === "spike")
-    q = Math.max(0.91, q);
+    q = Math.max(0.96, q);
   if (phase !== "hit") bang("pass", s);
   animate(p, phase);
   if (phase === "dig") {
@@ -4433,7 +4476,7 @@ function play(soft, s = 1, reserved = false, pressedAt = rem) {
     timing = (pressedAt - (open + close) / 2) * (0.088 / (open - close));
   } else if (!focus) timing *= 0.82;
   if (phase === "hit" && !soft && has(actor, 19) && timing < -0.044) {
-    timing *= 0.24;
+    timing *= 0.12;
     proc(actor);
   }
   queue = {
@@ -4475,7 +4518,10 @@ function step(dt) {
       dt * 8 * ((phase !== "point" && p.s !== owner ? 1 : 0) - p.alert);
     p.readiness += dt * 9 * (ready - p.readiness);
     if (phase === "hit" && actor === p && !p.run) planRun(p);
-    if (p.run && runStep(p, dt)) continue;
+    if (p.run && runStep(p, dt)) {
+      p.turnSpeed = p.brake = p.sway = 0;
+      continue;
+    }
     let roaming =
       p.s !== owner &&
       humanSide(p.s) &&
@@ -4489,6 +4535,13 @@ function step(dt) {
         !flight.help) ||
         (p === guard && phase === "hit"));
     let [dx, dz] = trackPlay(p, p.tx - p.x, p.tz - p.z);
+    if (!manual && p === actor && phase === "dig" && flight.bend) {
+      dx +=
+        flight.bend *
+        0.81 *
+        smooth(flight.start, 0.88, flight.t / dur) *
+        (1 - smooth(0.87, 0.997, flight.t / dur));
+    }
     if (manual || (roaming && controlled(p))) {
       [dx, dz] = drift(p, roaming);
     } else if (
@@ -4542,7 +4595,7 @@ function step(dt) {
       dist(p, p.tx, p.tz) > 1.45 &&
       len > 0.18;
     if (sprint) {
-      cap *= 1.32;
+      cap *= 1.41;
       if (!flight.sprinted) {
         proc(p);
         flight.sprinted = true;
@@ -4574,6 +4627,8 @@ function step(dt) {
         goalZ = cl(dz * 6, -1.62, 1.62);
       }
     }
+    const priorVX = p.vx,
+      priorVZ = p.vz;
     let accel = manual
       ? 32
       : p.contact?.kind === "block" && relative >= -0.375 && relative <= 0.4
@@ -4583,7 +4638,7 @@ function step(dt) {
           : len < 0.42
             ? 20
             : 13;
-    let aMax = (manual ? 92 : 42) * dt * (sprint ? 1.42 : 1);
+    let aMax = (manual ? 92 : 42) * dt * (sprint ? 1.59 : 1);
     p.vx += cl((goalX - p.vx) * accel * dt, -aMax, aMax);
     p.vz += cl((goalZ - p.vz) * accel * dt, -aMax, aMax);
     p.x = cl(p.x + p.vx * dt, -4.75, 4.75);
@@ -4608,7 +4663,30 @@ function step(dt) {
         smooth(-0.31, -0.043, relative) * (1 - smooth(0.08, 0.24, relative)),
       );
     }
-    p.yaw = mix(p.yaw, turn, dt * 9);
+    // Keep input immediate. Let the plant leg and upper body absorb changes in velocity.
+    const dvx = p.vx - priorVX,
+      dvz = p.vz - priorVZ;
+    const stopLoad = cl(
+      -(dvx * priorVX + dvz * priorVZ) / Math.max(dt * 232, 0.001),
+      0,
+      1,
+    );
+    p.brake = mix(
+      p.brake,
+      stopLoad,
+      1 - Math.exp(-dt * (stopLoad > p.brake ? 27 : 9)),
+    );
+    p.sway = mix(
+      p.sway,
+      cl((-dvx * p.s * 0.003) / Math.max(0.001, dt), -0.18, 0.18),
+      1 - Math.exp(-dt * 13),
+    );
+    if (phase === "point" && !p.run) {
+      const face = cl(p.x * p.s * 0.34, -1.07, 1.07);
+      turn = mix(turn, face, smooth(0.23, 0.72, 1.85 - wait));
+    }
+    p.turnSpeed += dt * (242 * (turn - p.yaw) - 30 * p.turnSpeed);
+    p.yaw += cl(p.turnSpeed, -8, 8) * dt;
     if (p.age < 0.355 && p.age + dt >= 0.355 && p.jump > 0) sound("shoe");
     p.age += dt;
     if (
@@ -6399,7 +6477,7 @@ function openRoom(id) {
         location.host +
         "/live/" +
         id +
-        "?v=3",
+        "?v=4",
     );
   } catch {
     return lobby("接続できませんでした。");
