@@ -47,15 +47,21 @@ def run():
                 HTMLCanvasElement.prototype.getContext=function(kind,...args){
                   return kind==='webgl2'?null:get.call(this,kind,...args)
                 };""")
-            for test in ["testWindows", "netLab", "verifyOnline"]:
+            for test in ["stickDig","sample","testWindows", "netLab", "verifyOnline"]:
                 page.goto(URL)
                 result = page.evaluate(f"{test}()")
                 print(test, result)
+                if test == "sample":
+                    assert sum(sum(row.values()) for row in result.values()) == 72
+                    aces = lambda k: result[k].get("サービスエース", 0)
+                    assert 1 <= aces("1:false")+aces("3:false") <= 14
+                    assert aces("2:false") == 0 and not any(aces(f"{i}:true") for i in range(1,4))
                 if test == "testWindows":
-                    assert result["passed"] == 15
+                    assert result["dig"][0] >= 470
+                    assert result["passed"] == 20
                     assert result["spike"][0] >= 600
                 if test == "netLab":
-                    assert result["passes"] == 18 and result["minimumLead"] > 0
+                    assert result["passes"] == 24 and result["minimumLead"] > 0
                 if test == "verifyOnline":
                     assert result["same"] and result["stats"]["hit"] > 0
         finally:

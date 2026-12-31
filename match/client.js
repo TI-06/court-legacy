@@ -3017,6 +3017,9 @@ function incoming(s, x, z, d, strength, kind = "serve") {
   let delay = kind === "serve" ? 0.09 : soft ? 0.498 : 0.163;
   if (!human) delay += 0.045 * (1 - level) - (prepared ? 0.115 : 0);
   if (human) delay *= 0.39;
+  const reception = !human && !focus && kind === "serve";
+  const pace = cl((strength - 0.53) * 1.85 + (1.2 - d) * 0.78, 0, 1.28);
+  if (reception) delay += 0.115 + 0.145 * pace;
   const crossing = soft ? 1 : 0;
   let entries = side(s)
     .map((p) => {
@@ -3082,6 +3085,18 @@ function incoming(s, x, z, d, strength, kind = "serve") {
   flight.pressure = pressure;
   flight.prepared = prepared;
   flight.attacker = attacker;
+  if (reception) {
+    // A late, moving platform redirects the ball sideways even when the
+    // defender gets both hands to it. Stationary passes stay predictable.
+    const strain = cl(
+      (chosen.travel - 0.55) / Math.max(0.45, d - chosen.latency),
+      0,
+      3.6,
+    );
+    flight.load =
+      pace *
+      (0.42 + 0.23 * strain - 0.24 * dial(actor, 2) - 0.135 * (level - 1));
+  }
   if (kind === "tip") {
     let f = Math.abs(flight.from.z) / (Math.abs(flight.from.z) + Math.abs(z));
     flight.gravity = Math.max(
@@ -3100,6 +3115,10 @@ function toss(s, p, q) {
   stance();
   let x = (p.n === 1 ? 1.55 : 0.5) * s + (1 - q) * p.x * 0.57,
     z = s * (1.31 + 1.65 * (1 - q));
+  if (!humanSide(s) && !focus && q < 0.5) {
+    x += cl(p.x, -3, 3) * (0.5 - q);
+    z += s * 3.8 * (0.5 - q);
+  }
   actor.tx = x;
   actor.tz = z + 0.223 * s;
   selected = s === 1 ? actor : at(1, 1);
@@ -3221,9 +3240,26 @@ function drift(p, roam) {
     const mult = Math.min(1, 0.3 / Math.max(gap, 0.01));
     return [dx * mult, dz * mult];
   }
+  if (
+    control === 1 &&
+    phase === "dig" &&
+    closing &&
+    gap < 1.45 &&
+    mag > 0.145
+  ) {
+    // Preserve stick magnitude. Steer only when already running toward the ring.
+    const aligned = (dx * x + dz * z) / (gap * mag);
+    const guide =
+      smooth(0.35, 0.86, aligned) * (1 - smooth(0.5, 1.45, gap)) * 0.68;
+    x = mix(x, (dx * mag) / gap, guide);
+    z = mix(z, (dz * mag) / gap, guide);
+  }
   if (phase === "set" && rem < 0.34 && gap < 0.47) return [0, 0];
   if (control === 1 && gap < 0.125 && closing) return [0, 0];
-  let factor = closing && control === 1 ? cl((gap - 0.12) * 1.8, 0.04, 1) : 1;
+  let factor =
+    closing && control === 1
+      ? cl((gap - 0.12) * (phase === "dig" ? 1.28 : 1.8), 0.04, 1)
+      : 1;
   return [x * u * factor, z * u * factor];
 }
 function jumpDrive(p, plan, t, dt) {
@@ -3964,6 +4000,10 @@ function touched() {
     beginCover(flight.blockReturn);
     return;
   }
+  if (phase === "shank") {
+    point(-s, "サービスエース");
+    return;
+  }
   if (phase === "drop") {
     point(-s, "ブロック！");
     return;
@@ -4075,8 +4115,25 @@ function touched() {
     point(-1, "レシーブ成功");
     return;
   }
-  if (!fail && phase === "dig" && !human)
-    cmd.q = q = cl(q - 0.41 * cl(flight.pressure + 0.5, 0, 1), 0.33, 1);
+  if (!fail && phase === "dig" && !human) {
+    const load = flight.load || 0;
+    const error =
+      cl(load - 0.45, 0, 0.574) + 0.41 * cl(flight.pressure + 0.5, 0, 1);
+    q = cl(q - error, 0.04, 1);
+    if (load && q < 0.2) {
+      bang("pass", s);
+      animate(p, "dig");
+      phase = "shank";
+      aerial(
+        Math.sign(b.x || s) * 5.18,
+        0.14,
+        s * cl(Math.abs(b.z) + 2.35, 3, 9.75),
+        0.53,
+      );
+      return;
+    }
+    cmd.q = q;
+  }
   if (covering && !flight.help) reason = "ブロック！";
   if (fail) {
     if (human && !covering)
@@ -4131,6 +4188,13 @@ function touched() {
 }
 // Windows are expressed in simulation seconds before contact. Never depend
 // on local input state for the rate of a networked match.
+const digWindow = {
+  open: 0.33,
+  close: 0.071,
+  commit: 0.215,
+  normal: "レシーブ",
+  soft: "ダイブ",
+};
 const shotWindow = {
   open: 0.34,
   close: 0.075,
@@ -4153,6 +4217,13 @@ const wallWindow = {
   soft: "ワイド",
 };
 function timingWindow(side) {
+  if (
+    phase === "dig" &&
+    owner === side &&
+    !flight.help &&
+    flight.kind !== "cover"
+  )
+    return digWindow;
   if (phase === "set" && owner === side) return setWindow;
   if (phase === "hit") return owner === side ? shotWindow : wallWindow;
   return null;
@@ -4161,6 +4232,8 @@ function rallyRate() {
   if (focus) return 1;
   if (!online && !thumbMode())
     return phase === "hit" && humanSide(owner) && rem < 0.54 ? 0.71 : 1;
+  if (phase === "dig" && humanSide(owner) && timingWindow(owner))
+    return mix(0.68, 1, smooth(0.33, 0.54, rem));
   if (phase === "hit") return mix(0.54, 1, smooth(0.35, 0.65, rem));
   if (phase === "set" && (online || owner === me))
     return mix(0.66, 1, smooth(0.31, 0.53, rem));
@@ -4219,6 +4292,26 @@ function timingHud(w) {
   $("alt").classList.toggle("now", hot);
   $("action").classList.toggle("booked", !!pending && !pending.soft);
   $("alt").classList.toggle("booked", !!pending?.soft);
+  if (w === digWindow) {
+    const gap = dist(actor, actor.tx, actor.tz);
+    const hint =
+      controlled(actor) && gap > 0.64
+        ? "左手で円へ　あと " + gap.toFixed(1) + " m"
+        : "小ボタンでダイブ";
+    if (locked || pending) {
+      const cmd = queue || pending;
+      text(
+        "title",
+        (cmd.soft ? w.soft : w.normal) +
+          (locked ? (cmd.reserved ? "　予約で実行" : "　入力 OK") : "　予約中"),
+      );
+      text("sub", !locked && hot ? "今押すとジャスト！" : hint);
+    } else {
+      text("title", hot ? "今だ！　レシーブ" : "タップでレシーブ予約");
+      text("sub", hint);
+    }
+    return;
+  }
   if (locked) {
     const cmd = w === wallWindow ? defense : queue;
     text(
@@ -4335,8 +4428,8 @@ function play(soft, s = 1, reserved = false, pressedAt = rem) {
         : pressedAt < close
           ? -0.044 - (close - pressedAt) * 1.4
           : (pressedAt - (open + close) / 2) * (0.088 / (open - close));
-  } else if (!focus && phase === "set") {
-    const { open, close } = setWindow;
+  } else if (!focus && (phase === "set" || phase === "dig")) {
+    const { open, close } = phase === "dig" ? digWindow : setWindow;
     timing = (pressedAt - (open + close) / 2) * (0.088 / (open - close));
   } else if (!focus) timing *= 0.82;
   if (phase === "hit" && !soft && has(actor, 19) && timing < -0.044) {
@@ -6306,7 +6399,7 @@ function openRoom(id) {
         location.host +
         "/live/" +
         id +
-        "?v=2",
+        "?v=3",
     );
   } catch {
     return lobby("接続できませんでした。");

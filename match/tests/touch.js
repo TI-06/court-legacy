@@ -7,7 +7,8 @@ window.testWindows = () => {
   const go = (test) => {
     setup();
     server = owner = 1;
-    if (test === "set") toss(1, at(1, 3), 1);
+    if (test === "dig") incoming(1, 2, 5, 0.96, 0.86);
+    else if (test === "set") toss(1, at(1, 3), 1);
     else {
       let s = test === "block" ? -1 : 1;
       owner = s;
@@ -21,13 +22,13 @@ window.testWindows = () => {
   four = true;
   attackMode = 1;
   control = 2;
-  for (const name of ["set", "spike", "block"]) {
+  for (const name of ["dig", "set", "spike", "block"]) {
     const lane = { set: "passLane", spike: "aimLane", block: "wallLane" }[name];
     for (const kind of ["normal", "retap", "soft", "change", "manual"]) {
       go(name);
-      thumbChoose(lane, 1);
+      if (lane) thumbChoose(lane, 1);
       if (kind !== "manual") tapAction(kind === "soft");
-      if (kind === "change") thumbChoose(lane, 2);
+      if (kind === "change") if (lane) thumbChoose(lane, 2);
       const win = timingWindow(me);
       let first = 0,
         last = 0,
@@ -88,13 +89,14 @@ window.netLab = () => {
     game.tick = 60;
     game.sent = 60;
     $("curtain").hidden = true;
-    for (const kind of ["set", "spike", "block"]) {
+    for (const kind of ["dig", "set", "spike", "block"]) {
       for (const cmd of ["early", "switch", "retap"]) {
         setup();
         server = owner = role;
         control = 2;
         attackMode = 1;
-        if (kind === "set") toss(role, at(role, 3), 1);
+        if (kind === "dig") incoming(role, 2 * role, 5 * role, 0.96, 0.86);
+        else if (kind === "set") toss(role, at(role, 3), 1);
         else {
           let s = kind === "block" ? -role : role;
           owner = s;
@@ -106,12 +108,12 @@ window.netLab = () => {
         const lane = { set: "passLane", spike: "aimLane", block: "wallLane" }[
           kind
         ];
-        thumbChoose(lane, 1);
+        if (lane) thumbChoose(lane, 1);
         tapAction(false);
         if (!pendingTouch) throw Error("not reserved " + kind + " " + role);
         if (cmd === "switch") {
           tapAction(true);
-          thumbChoose(lane, 2);
+          if (lane) thumbChoose(lane, 2);
         }
         const buffer = [];
         let secondTap = false,
@@ -235,4 +237,78 @@ window.verifyOnline = () => {
     digest.push(JSON.stringify(phases));
   }
   return { same: digest[0] === digest[1], stats };
+};
+window.sample = () => {
+  let seed = 731;
+  Math.random = () =>
+    (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const report = {};
+  inDraft = false;
+  training = false;
+  paused = stop = false;
+  control = 1;
+  for (const n of [1, 2, 3])
+    for (const safe of [true, false]) {
+      const events = {};
+      for (let k = 0; k < 12; k++) {
+        clearReads();
+        scores = [0, 0];
+        server = 1;
+        setup();
+        step(0);
+        servePick = n;
+        aimed = { x: (n - 2) * 3.06, z: -7.13 };
+        serveElapsed = 1;
+        serveMeter = 0.85;
+        play(safe);
+        let result = "unresolved";
+        for (let i = 0; i < 1300; i++) {
+          if (phase === "point") {
+            result = $("flash").textContent.split("　").at(-1);
+            break;
+          }
+          if (phase === "dig" && owner === 1) {
+            result = "返球";
+            break;
+          }
+          if (phase === "hit" && owner === -1) {
+            result = "相手の攻撃";
+            break;
+          }
+          step(0.01);
+        }
+        events[result] = (events[result] || 0) + 1;
+      }
+      report[n + ":" + safe] = events;
+    }
+  return report;
+};
+window.stickDig = () => {
+  const out = [];
+  inDraft = paused = training = stop = false;
+  control = 1;
+  for (const moving of [false, true]) {
+    server = -1;
+    setup();
+    ball.position.set(0, 2.8, -8);
+    incoming(1, 1.7, 5.6, 1, 0.88);
+    const p = actor,
+      initial = dist(p, p.tx, p.tz);
+    tapAction(false);
+    while (phase === "dig") {
+      const dx = p.tx - p.x,
+        dz = p.tz - p.z;
+      if (moving && rem < 0.76 && Math.hypot(dx, dz) > 0.09) {
+        const f = 1 / Math.hypot(dx, dz);
+        stick.x = (high ? dx : -dz) * f;
+        stick.z = (high ? dz : dx) * f;
+      } else stick.x = stick.z = 0;
+      commitTouch();
+      step(0.008);
+    }
+    out.push([initial, phase]);
+    if (initial < 1.2 || phase !== (moving ? "set" : "fall"))
+      throw Error(JSON.stringify(out));
+  }
+  return out;
 };
