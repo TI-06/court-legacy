@@ -453,6 +453,13 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 .touchUI #alt.now{border:2px solid #ffe663;box-shadow:0 0 8px #ffd34c77}
 .touchUI :is(#action,#alt).booked{border:3px solid #abffdb;box-shadow:0 0 0 3px #155c6c,0 0 14px #49ffd7}
 .touchUI :is(#action,#alt).booked:not(.now){background:linear-gradient(135deg,#1a675b,#103454)}
+
+#picture{display:grid;grid-template-columns:auto 1.18fr 1fr 1fr;align-items:center;gap:4px;background:#061a35cb;border-radius:12px;padding:3px;border:1px solid #84c7ef4d}
+#picture span{color:#b4e6ff;padding:0 .65em;font-size:clamp(11px,1.6vw,15px)}
+#choices #picture button{font-size:clamp(12px,1.55vw,16px);justify-content:center;padding:0 3px;height:clamp(35px,10dvh,44px);border-radius:8px;border:none;color:#ccedff;background:transparent;box-shadow:none}
+#choices #picture [aria-pressed=true]{color:#051936;background:#84ebff}
+@media(max-height:340px){#choices{gap:6px}}
+@media(max-height:280px){#choices #picture button{height:30px}}
 </style>
 <canvas id="court"></canvas><canvas id="effects" style="position:fixed;inset:0;pointer-events:none"></canvas><div class="v"></div>
 <div id="score"><small id="mode">CPU MATCH　 /　5点先取</small><span>青凪<i id="s1">●</i></span><b id="a">0</b><span class="red">暁星<i id="s2"></i></span><b id="b">0</b></div>
@@ -481,7 +488,7 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 <div id="lobby">
  <div class="poster"><div class="badge">4 ON 4　 /　 VOLLEYBALL</div><h1>COURT<br><em>LEGACY</em></h1></div>
  <div id="choices">
-  <div class="kicker">PLAY　/　対戦モード</div>
+  <div id="picture" role="group" aria-label="試合の画質"><span>画質</span><button data-grade="high" type="button">高画質</button><button data-grade="auto" type="button">自動</button><button data-grade="light" type="button">軽量</button></div>
   <button id="cpuGame">CPUと対戦 <span>▶</span></button>
   <button id="make">ルームを作る <span>＋</span></button>
   <form id="joinForm"><input id="pin" type="text" autocomplete="off" inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" placeholder="6桁のルーム番号" aria-label="6桁のルーム番号" required><button id="join">参加</button></form>
@@ -519,4 +526,4 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 <p>特殊ボタンで安全なサーブ、ダイブ、速攻、フェイント、ワイドブロック。跳ね返りは味方が自動カバーします。</p>
 <div class="twos"><button id="swap">4人制で最初から</button><button id="servePractice">サーブ練習を開始</button></div><div class="twos"><button id="editTeam">選手を選び直す</button><button id="approach">助走　助走補助</button></div><button id="resume">試合に戻る</button><div class="twos"><button id="speed">試合速度　ゆっくり</button><button id="difficulty">CPU　標準</button><button id="sound">効果音　ON</button><button id="assist">移動補助　弱</button></div><div class="twos"><button id="reset">最初からやり直す</button><button id="homeCpu">タイトルへ戻る</button></div></section></div>
 <div id="error" hidden>描画を開始できませんでした。ブラウザを更新してください。</div>
-<script src="/match.js?v=5"></script></html>
+<script src="/match.js?v=6"></script></html>

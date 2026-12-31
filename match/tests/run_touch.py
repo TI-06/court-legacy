@@ -40,14 +40,14 @@ def run():
         browser = api.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
         try:
             page = browser.new_page(
-                viewport={"width": 844, "height": 390}, has_touch=True, is_mobile=True
+                viewport={"width": 844, "height": 390}, has_touch=True, is_mobile=True, device_scale_factor=3
             )
             page.route("**/*", route)
             page.add_init_script("""const get=HTMLCanvasElement.prototype.getContext;
                 HTMLCanvasElement.prototype.getContext=function(kind,...args){
                   return kind==='webgl2'?null:get.call(this,kind,...args)
                 };""")
-            for test in ["checkMotion","stickDig","sample","testWindows", "netLab", "verifyOnline"]:
+            for test in ["testPicture", "checkMotion", "stickDig", "sample", "testWindows", "netLab", "verifyOnline"]:
                 page.goto(URL)
                 result = page.evaluate(f"{test}()")
                 print(test, result)
@@ -58,10 +58,10 @@ def run():
                     assert aces("2:false") == 0 and not any(aces(f"{i}:true") for i in range(1,4))
                 if test == "testWindows":
                     assert result["dig"][0] >= 470
-                    assert result["passed"] == 20
+                    assert result["passed"] == 28
                     assert result["spike"][0] >= 600
                 if test == "netLab":
-                    assert result["passes"] == 24 and result["minimumLead"] > 0
+                    assert result["passes"] == 32 and result["minimumLead"] > 0
                 if test == "verifyOnline":
                     assert result["same"] and result["stats"]["hit"] > 0
         finally:

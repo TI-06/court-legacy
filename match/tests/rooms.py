@@ -17,11 +17,11 @@ def read(ws, expected=None, timeout=9):
     return msg
 
 def start():
-    a = op("create?v=5")
+    a = op("create?v=6")
     room = read(a, "hello")["num"]
     read(a, "lobby")
-    assert read(op(room+"?v=4"), "error")["why"] == "revision"
-    path = room + "?v=5"
+    assert read(op(room+"?v=5"), "error")["why"] == "revision"
+    path = room + "?v=6"
     b = op(path)
     assert read(b, "hello")["slot"] == 1
     read(a, "lobby")

@@ -4,7 +4,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/live/version")
-      return Response.json({ game: "court-legacy", version: 5, team: 4 });
+      return Response.json({ game: "court-legacy", version: 6, team: 4 });
     if (!/^\/live\/(create|[1-9]\d{5})$/.test(url.pathname))
       return fail(404, "Not found");
     if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket")
@@ -22,7 +22,7 @@ export default {
       ?.slice(5);
     if (resume && (!key || create)) return fail(400, "Missing seat");
     const version = Number(url.searchParams.get("v") || 1);
-    if (![1, 2, 3, 4, 5].includes(version))
+    if (![1, 2, 3, 4, 5, 6].includes(version))
       return fail(409, "Version mismatch");
     for (let i = 0; i < 5; i++) {
       const num = create
@@ -112,7 +112,8 @@ export class MatchRoom {
       const slot = saved?.seats.findIndex((a) => a.key === key) ?? -1;
       if (
         slot < 0 ||
-        version !== 5 ||
+        version < 5 ||
+        saved.seats[slot].version !== version ||
         now > saved.expires ||
         now > saved.until
       ) {
@@ -296,9 +297,9 @@ export class MatchRoom {
       const seats = socks.map((o) => ({
         ...o.deserializeAttachment(),
         started: true,
-        key: me.version === 5 ? crypto.randomUUID() : null,
+        key: me.version >= 5 ? crypto.randomUUID() : null,
       }));
-      if (me.version === 5)
+      if (me.version >= 5)
         await this.ctx.storage.put("match", { seats, expires, until: expires });
       socks.forEach((o, i) => {
         o.serializeAttachment(seats[i]);

@@ -24,7 +24,15 @@ window.testWindows = () => {
   control = 2;
   for (const name of ["dig", "set", "spike", "block"]) {
     const lane = { set: "passLane", spike: "aimLane", block: "wallLane" }[name];
-    for (const kind of ["normal", "retap", "soft", "change", "manual"]) {
+    for (const kind of [
+      "normal",
+      "retap",
+      "soft",
+      "change",
+      "manual",
+      "late",
+      "tooLate",
+    ]) {
       go(name);
       if (lane) thumbChoose(lane, 1);
       if (kind !== "manual") tapAction(kind === "soft");
@@ -47,15 +55,28 @@ window.testWindows = () => {
           }
           last = ms;
         }
+        if (!applied && kind === "late" && rem <= win.close + 0.004) {
+          if (!(name === "block" ? defense : queue)?.reserved)
+            throw Error("expected active reservation");
+          tapAction(true);
+          applied = true;
+        }
+        if (!applied && kind === "tooLate" && rem < win.close - 0.004) {
+          tapAction(true);
+          applied = true;
+        }
         commitTouch();
         step(0.001 * 0.76 * rallyRate());
         ms++;
       }
       const cmd = name === "block" ? defense : queue;
       assert(cmd, name + kind + " missing action");
-      assert(!!cmd.soft === (kind === "soft"), name + kind + " wrong action");
       assert(
-        !!cmd.reserved === !["retap", "manual"].includes(kind),
+        !!cmd.soft === (kind === "soft" || kind === "late"),
+        name + kind + " wrong action",
+      );
+      assert(
+        !!cmd.reserved === !["retap", "manual", "late"].includes(kind),
         name + kind + " wrong booking",
       );
       if (cmd.reserved) assert(cmd.q < 0.89, name + kind + " unbalanced");
@@ -90,7 +111,7 @@ window.netLab = () => {
     game.sent = 60;
     $("curtain").hidden = true;
     for (const kind of ["dig", "set", "spike", "block"]) {
-      for (const cmd of ["early", "switch", "retap"]) {
+      for (const cmd of ["early", "switch", "retap", "late"]) {
         setup();
         server = owner = role;
         control = 2;
@@ -104,7 +125,7 @@ window.netLab = () => {
           lift(s, at(s, 1), 1, 0.8, false);
         }
         render();
-        const window = timingWindow(role);
+        const window = bounds(timingWindow(role));
         const lane = { set: "passLane", spike: "aimLane", block: "wallLane" }[
           kind
         ];
@@ -124,6 +145,11 @@ window.netLab = () => {
             tapAction(false);
             secondTap = true;
           }
+          if (cmd === "late" && !secondTap && rem < window.close + 0.029) {
+            if (rem < window.close) throw Error("missed window");
+            tapAction(true);
+            secondTap = true;
+          }
           const send = frame();
           buffer.push(send);
           const blank = [0, 0, 0, 0, 0, 0, 0, 0, stage, 0, 0];
@@ -141,8 +167,8 @@ window.netLab = () => {
         if (
           !received ||
           !z ||
-          !!z.reserved !== (cmd !== "retap") ||
-          !!z.soft !== (cmd === "switch")
+          !!z.reserved !== (cmd !== "retap" && cmd !== "late") ||
+          !!z.soft !== (cmd === "switch" || cmd === "late")
         )
           throw Error("command " + JSON.stringify([role, kind, cmd, z]));
         if (
@@ -368,4 +394,29 @@ window.checkMotion = () => {
       JSON.stringify({ highBall, normal, fast, usual, min, won, lost }),
     );
   return { won, lost, normal, highBall, usual, fast };
+};
+
+window.testPicture = () => {
+  const assert = (ok, msg) => {
+    if (!ok) throw Error(msg);
+  };
+  const width = () => $("court").width;
+  const pick = (m) => {
+    document.querySelector('[data-grade="' + m + '"]').click();
+    assert(localStorage.getItem("court.picture") === m, "choice");
+    return width();
+  };
+  let low = pick("light"),
+    auto = pick("auto"),
+    highRes = pick("high");
+  assert(low < auto && auto < highRes, "different size");
+  pick("auto");
+  inDraft = paused = training = stop = false;
+  let t = performance.now() + 2000;
+  for (let i = 0; i < 180; i++) performanceControl(40, (t += 40));
+  const floor = width();
+  assert(floor >= innerWidth && floor < auto, "floor");
+  for (let i = 0; i < 640; i++) performanceControl(16, (t += 16));
+  assert(width() === auto, "restore");
+  return { low, auto, highRes, floor };
 };

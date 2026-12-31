@@ -35,7 +35,7 @@ function createDisplay() {
     lite: true,
     shadowMap: {},
     setPixelRatio(r) {
-      ratio = Math.min(1.3, r);
+      ratio = Math.min(2, r);
       this.setSize(innerWidth, innerHeight);
     },
     setSize(w, h) {
@@ -304,7 +304,8 @@ function mat(c) {
   return mats.get(c);
 }
 const cube = new T.BoxGeometry(),
-  orb = new T.SphereGeometry(1, 12, 9),
+  orb = new T.SphereGeometry(1, 8, 6),
+  tinyOrb = new T.SphereGeometry(1, 6, 4),
   plane = new T.PlaneGeometry(1, 1);
 function mesh(g, geo, c, x = 0, y = 0, z = 0, w = 1, h = 1, d = 1) {
   const o = new T.Mesh(geo, mat(c));
@@ -314,7 +315,8 @@ function mesh(g, geo, c, x = 0, y = 0, z = 0, w = 1, h = 1, d = 1) {
   return o;
 }
 const box = (g, c, x, y, z, w, h, d) => mesh(g, cube, c, x, y, z, w, h, d),
-  egg = (g, c, x, y, z, w, h, d) => mesh(g, orb, c, x, y, z, w, h, d),
+  egg = (g, c, x, y, z, w, h, d) =>
+    mesh(g, Math.max(w, h, d) < 0.082 ? tinyOrb : orb, c, x, y, z, w, h, d),
   sheet = (g, c, x, y, z, w, h) => mesh(g, plane, c, x, y, z, w, h),
   flat = (g, c, x, y, z, w, d) => {
     let o = sheet(g, c, x, y, z, w, d);
@@ -471,6 +473,10 @@ function setCourt(ar) {
   let lateralMode = focus || online || (!high && ar > 1.1);
   cam = lateralMode ? lateral : behind;
   realFloor.visible = !lateralMode;
+  // The side view already has soft contact shadows under the athletes.
+  // Only the rear camera needs a second geometry pass for directional shadows.
+  contactPlane.visible = gpu.shadowMap.enabled =
+    !lateralMode && pictureMode !== "light";
   for (let i = 0; i < 4; i++)
     scene.getObjectByName("wall" + i).visible = !lateralMode && i !== 3;
   scene.background = lateralMode ? parquet : new T.Color(0x152238);
@@ -619,7 +625,7 @@ const shadow = pic(
   }),
   true,
 );
-const tube = (a, b, h) => new T.CylinderGeometry(a, b, h, 10);
+const tube = (a, b, h) => new T.CylinderGeometry(a, b, h, 8);
 function taper(g, c, x, y, z, a, b, h, d = 1) {
   return mesh(g, tube(a, b, h), c, x, y, z, 1, 1, d);
 }
@@ -1043,6 +1049,7 @@ const facesReady = Promise.all(sheets.map(atlas)).then(async (images) => {
         }
         c.putImageData(pixels, 0, 0);
       });
+      face.minFilter = T.LinearMipmapNearestFilter;
       const flip = face.clone();
       flip.wrapS = T.RepeatWrapping;
       flip.repeat.x = -1;
@@ -1254,7 +1261,7 @@ function athlete(s, n, x, z) {
       fog: false,
     }),
   );
-  portrait.scale.set(0.369, 0.397, 1);
+  portrait.scale.set(0.39, 0.419, 1);
   portrait.visible = false;
   body.add(portrait);
   taper(top, skin, 0, 0.591, 0, 0.069, 0.077, 0.15);
@@ -1451,6 +1458,11 @@ function sound(kind) {
     noise(2140, 0.29, 0.19, 1.06, 0.05, 65);
     return;
   }
+  if (kind === "floor") {
+    noise(390, 0.21, 0.34, 0.38, 0, 2);
+    noise(1600, 0.075, 0.3, 0.3);
+    return;
+  }
   if (kind === "shoe") {
     noise(1310, 0.128, 0.084, 1.75, 0, 27);
     return;
@@ -1547,18 +1559,32 @@ function effects() {
     c.restore();
   }
   if (!burst || focus) return;
+  if (burst.ground) {
+    const u = (clock - burst.t) / 0.36;
+    if (u >= 1) return;
+    const [x, y] = screen(burst.pos);
+    c.save();
+    c.globalAlpha = (1 - u) ** 2;
+    c.lineWidth = 3.5 * scale;
+    c.strokeStyle = "#ffe878";
+    c.beginPath();
+    c.ellipse(x, y, (12 + u * 84) * scale, (6 + u * 36) * scale, 0, 0, 2 * pi);
+    c.stroke();
+    c.restore();
+    return;
+  }
   let t = (clock - burst.t) / (burst.big ? 0.29 : 0.18);
   if (t >= 1) return;
   let [x, y] = screen(burst.pos);
   c.save();
   c.translate(x, y);
   c.globalAlpha = (1 - t) ** 1.5;
-  c.strokeStyle = burst.c;
+  c.strokeStyle = burst.clean ? "#fff5ab" : burst.c;
   c.lineWidth = (1 - t) * scale * 6;
   c.beginPath();
   c.arc(0, 0, (0.3 + t) * scale * (burst.big ? 68 : 32), 0, 2 * pi);
   c.stroke();
-  let n = burst.big ? 21 : 10;
+  let n = burst.big ? 16 : 10;
   for (let j = 0; j < n; j++) {
     c.rotate((2 * pi) / n);
     let d =
@@ -1575,8 +1601,8 @@ function effects() {
   }
   if (burst.big && !focus) {
     c.globalAlpha = 0.35 * (1 - t);
-    for (let i = 0; i < 83; i++) {
-      c.rotate((2 * pi) / 83);
+    for (let i = 0; i < 46; i++) {
+      c.rotate((2 * pi) / 46);
       let d = (0.4 + 0.15 * Math.cos(i * 43) + t * 0.13) * w;
       c.fillStyle = "#fff";
       c.beginPath();
@@ -1641,8 +1667,24 @@ function planRun(p) {
     gap,
     velocity: 0.91,
     yaw: p.yaw,
+    inX: p.vx,
+    inZ: p.vz,
   };
+  if (p.run.automatic) limitApproach(p, p.run);
   p.tip = !humanSide(p.s) && cpuSoft;
+}
+function limitApproach(p, plan) {
+  const span = Math.max(0.02, plan.duration - 0.4),
+    dz = (plan.depth + 0.364) * p.s - p.z,
+    dx = plan.lane - p.x;
+  const stride = Math.min(
+    1,
+    (span * 5.65) / Math.max(0.001, Math.hypot(dx, dz)),
+  );
+  plan.lane = p.x + dx * stride;
+  plan.depth = (p.z + dz * stride) * p.s - 0.364;
+  plan.inX = cl(p.vx, -4.8, 4.8);
+  plan.inZ = cl(p.vz, -5.6, 5.6);
 }
 function runStep(p, dt) {
   const plan = p.run,
@@ -1660,24 +1702,24 @@ function runStep(p, dt) {
     z0 = p.z;
   if (plan.automatic) {
     // Decelerate during the two-foot plant, then preserve the horizontal takeoff speed.
-    let g = plan.gap,
-      D = plan.duration,
+    let D = plan.duration,
       X = plan.lane,
       Z = plan.depth,
       forward = plan.velocity;
     if (t < -0.4) {
-      let q = cl((t + D) / (D - 0.4), 0, 1);
-      let load = cl((t + 0.99) / 0.59, 0, 1);
-      let speed = cl((t + 0.87) / 0.47, 0, 1);
-      let forwardOff = mix(g, 0.364, smooth(0, 1, speed) * 0.68 + load * 0.32);
-      let correction = plan.guided ? smooth(0, 1, q) : smooth(0, 0.66, q);
-      p.x =
-        mix(plan.fromX, X, smooth(0, 0.91, q)) + 0.12 * Math.sin(pi * q) * sign;
-      p.z = mix(
-        plan.fromZ,
-        sign * (Z + (plan.guided ? 0.364 : forwardOff)),
-        correction,
-      );
+      const span = Math.max(0.02, D - 0.4),
+        u = cl((t + D) / span, 0, 1);
+      // Cubic Hermite interpolation starts with the current stride and ends
+      // with takeoff velocity, without snapping to the jump on a late input.
+      const a = u * (1 - u) * (1 - u) * span,
+        b = u * u * (u - 1) * span,
+        f = u * u * (3 - 2 * u);
+      const offset = 0.09 * Math.sin(pi * u) ** 2;
+      p.x = mix(plan.fromX, X, f) + a * plan.inX + offset * sign;
+      p.z =
+        mix(plan.fromZ, sign * (Z + 0.364), f) +
+        a * plan.inZ -
+        b * forward * sign;
     } else {
       p.x = X;
       p.z =
@@ -2311,8 +2353,8 @@ function deflect(s, bx, bz, power, cover, reach, blocker) {
     angle = cl((bx - blocker.x) / Math.max(0.13, reach), -1, 1);
   const sign = Math.sign(bx || s);
   const steep =
-    (ratio < 0.25 && power < 0.78) ||
-    (ratio < 0.2 && combo >= 3) ||
+    (ratio < 0.24 && power < 0.78) ||
+    (ratio < 0.2 && combo >= 3 && power < 0.93) ||
     (humanSide(-s) && defense?.q > 0.86 && ratio < 0.47);
   const line = cl(
     bx - sign * (0.76 + 0.06 * Math.min(4, combo)) + angle * 0.91,
@@ -3052,7 +3094,7 @@ function incoming(s, x, z, d, strength, kind = "serve") {
   const reception = !human && !focus && kind === "serve";
   const pace = cl((strength - 0.53) * 1.85 + (1.2 - d) * 0.78, 0, 1.28);
   if (reception) delay += 0.115 + 0.145 * pace;
-  const crossing = soft ? 1 : 0;
+
   let entries = side(s)
     .map((p) => {
       let blocked = p === oldGuard || p === oldSecond;
@@ -3070,6 +3112,8 @@ function incoming(s, x, z, d, strength, kind = "serve") {
           ? wall.deep
           : null
       : null;
+  // Let a teammate cover the open lane when they can form a stable platform.
+  // For a wide deviation the nearest player keeps manual control and can dive.
   let backup =
     helper &&
     entries.find(
@@ -3077,7 +3121,14 @@ function incoming(s, x, z, d, strength, kind = "serve") {
         e.p === helper &&
         !e.p.run &&
         e.p.jump < 0.05 &&
-        e.travel < (d - e.latency) * 6.1 + 0.73,
+        e.travel <
+          Math.min(
+            (d - e.latency) * 6.1 + 0.73,
+            1.48 +
+              0.32 * dial(e.p, 2) +
+              0.23 * Number(has(e.p, 16)) -
+              0.53 * smooth(0.82, 1, strength),
+          ),
     );
   let chosen =
     backup || entries.find((e) => !e.p.run && e.p.jump < 0.05) || entries[0];
@@ -3100,6 +3151,29 @@ function incoming(s, x, z, d, strength, kind = "serve") {
   let pressure = chosen.travel - reach;
   pressure -= 0.31 * dial(actor, 2) + 0.26 * dial(actor, 5);
   if (kind === "spike" && has(actor, 16)) pressure -= 0.6;
+  if (kind === "spike" && !human && !focus) {
+    // A hard driven ball needs a set platform. A defender already waiting
+    // at the target can still dig an ace's best shot.
+    const planted = cl((d - 0.33) * 4, 0, 1);
+    const rushed = cl((strength - 0.63) * 3.4, 0, 1);
+    const setFeet = cl(
+      0.43 +
+        0.24 * level +
+        0.26 * dial(actor, 2) +
+        (prepared ? 0.36 : 0) +
+        (has(actor, 16) ? 0.22 : 0),
+      0.29,
+      1.5,
+    );
+    // A powerful shot into the seam has to be handled outside the body.
+    const seam = Math.abs(x) > 0.64 && Math.abs(x) < 1.22;
+    const available =
+      setFeet +
+      planted * 0.53 +
+      0.46 * (1 - rushed) -
+      (seam && !prepared ? 0.22 * rushed : 0);
+    pressure = Math.max(pressure, chosen.travel - available + 0.29 * rushed);
+  }
   if (!human && pressure > -0.08) {
     actor.dive = 0.85;
     actor.tz += 0.128 * s;
@@ -3334,7 +3408,14 @@ function jumpDrive(p, plan, t, dt) {
 function laneAim(i, s) {
   const lane = Math.sign(flight.to.x || s);
   return {
-    x: i === 1 ? lane * 3.61 : i === 2 ? -lane * 3.44 : 0,
+    x:
+      i === 1
+        ? lane * 3.61
+        : i === 2
+          ? -lane * 3.44
+          : humanSide(s)
+            ? -0.98 * lane
+            : 0,
     z: -s * (i === 1 ? 7.22 : i === 2 ? 5.72 : 8.31),
   };
 }
@@ -3345,6 +3426,18 @@ function chooseWall(i, s) {
     open = laneAim(3 - i, owner);
   let f = Math.abs(flight.to.z) / (Math.abs(flight.to.z) + Math.abs(target.z));
   guard.tx = blockX = mix(flight.to.x, target.x, f);
+  if (!humanSide(s) && !focus) {
+    const front = memory[s],
+      familiar = front.hard > 0 && Math.abs(front.x - target.x) < 1.45;
+    const drift =
+      (familiar ? 0.04 : 0.144) *
+      cl(1.04 - 0.135 * level - 0.15 * dial(guard, 4), 0.5, 1.32);
+    guard.tx = blockX +=
+      drift *
+      Math.sin(
+        2.71 * combo + 0.73 * flight.to.x + 1.43 * (scores[0] + scores[1]) + i,
+      );
+  }
   if (guard.contact) guard.contact.spot.x = blockX;
   if (second) {
     second.tx = blockX - Math.sign(blockX || 1) * 0.91;
@@ -3354,7 +3447,15 @@ function chooseWall(i, s) {
   const nearest = (x, z) =>
     backs.sort((p, q) => dist(p, x, z * s) - dist(q, x, z * s)).shift();
   const coverer = nearest(open.x, Math.abs(open.z));
-  take(coverer, "seam", open.x * 0.84, Math.abs(open.z) - 0.13);
+  const reads = memory[s];
+  const advance =
+    humanSide(s) || (reads.hard && Math.abs(reads.x - open.x) < 1);
+  take(
+    coverer,
+    "seam",
+    open.x * (advance ? 0.84 : 0.61),
+    advance ? Math.abs(open.z) - 0.13 : 6.15,
+  );
   let deep = null;
   if (backs.length > 1) {
     deep = nearest(0, 7.55);
@@ -3436,7 +3537,7 @@ function startAssist(p, plan, t) {
   let d = Math.hypot(x, z);
   if (input.x * x + input.z * z > 0.24 * d || d < 0.22) {
     const normal = Math.max(0.01, -0.4 - t);
-    if (d > normal * 8.35 + 0.5) return;
+    if (d > normal * 6.1 + 0.38) return;
     plan.automatic = true;
     plan.guided = true;
     plan.fromX = p.x;
@@ -3444,6 +3545,7 @@ function startAssist(p, plan, t) {
     plan.duration = -t;
     plan.yaw = p.yaw;
     plan.gap = Math.max(0.364, p.z * p.s - plan.depth);
+    limitApproach(p, plan);
   }
 }
 function uiActions(ready, bat) {
@@ -3861,6 +3963,19 @@ function strike(s, q, soft, a, timing = 0) {
     a = { ...a, z: -s * Math.min(1.42, Math.abs(a.z)) };
     proc(actor);
   }
+  // Cut a well-timed hard cross inside the digger and drive a line shot deeper.
+  // Preserve exact manually tapped targets; lane shots are identified by their coordinates.
+  if (!cpu && !soft && !focus && q > 0.79 && Math.abs(a.x) > 3) {
+    const line = a.x * ball.position.x > 0,
+      ideal = laneAim(line ? 1 : 2, s);
+    if (Math.hypot(a.x - ideal.x, a.z - ideal.z) < 0.02) {
+      const crisp = smooth(0.79, 1, q);
+      a = {
+        x: a.x + Math.sign(a.x) * (0.08 + 0.29 * crisp),
+        z: a.z + s * (line ? -0.52 : 0.81) * crisp,
+      };
+    }
+  }
   const path = attackPath(s, q, soft, a, timing, power);
   let { x, z, bx } = path;
   let t = soft
@@ -3868,7 +3983,10 @@ function strike(s, q, soft, a, timing = 0) {
     : humanSide(-s)
       ? 1.033 - 0.186 * power + (duo ? 0 : (1 - level) * 0.13)
       : 0.91 - 0.432 * power;
-  if (!soft) t *= 1 - 0.125 * dial(actor, 0);
+  if (!soft) {
+    t *= 1 - 0.125 * dial(actor, 0);
+    if (!cpu && !focus) t *= 1 - 0.11 * smooth(0.75, 0.99, power);
+  }
   const lane = Math.abs(x) < 1.2 ? 3 : x * ball.position.x >= 0 ? 1 : 2;
   if (!soft) {
     if ((has(actor, 0) && lane === 2) || (has(actor, 17) && lane === 1)) {
@@ -3939,11 +4057,23 @@ function strike(s, q, soft, a, timing = 0) {
     if (specialist && lead > 0.04 && lead < 0.34) height *= 1.18;
   }
   if (wrong) reach = 0;
+  if (!soft && !focus && !cpu && power > 0.8) {
+    const clean = smooth(0.8, 0.98, power);
+    const tight = called === lane && lane !== 3;
+    reach *= 1 - clean * (tight ? 0.21 : 0.51);
+    // A clean swing off the fingertips is playable, a square read still stuffs it.
+    if (!human && tight && !specialist) height *= 1 - clean * 0.23;
+  }
+  // An imperfect block redirects a high-speed drive through a gap.
+  if (!soft && human && called === lane && !specialist && power > 0.8) {
+    reach *=
+      1 - 0.32 * smooth(0.8, 1, power) * (1 - 0.62 * smooth(0.83, 0.99, swing));
+  }
   let blocked =
     height > 0.48 &&
     cover < reach &&
     swing > 0.27 &&
-    (power < 0.8 || cover < reach * 0.45);
+    (power < 0.8 || cover < reach * (human ? 0.41 : 0.34));
   let edge =
     !soft &&
     height > 0.5 &&
@@ -3975,6 +4105,10 @@ function strike(s, q, soft, a, timing = 0) {
           ? "PERFECT"
           : "GOOD";
   if (!cpu) say(rating + "　" + name, 0.53);
+  if (!soft && !blocked && power > 0.82 && burst && !focus) {
+    burst.clean = true;
+    if (!online && !duo && !cpu) freeze = 0.054;
+  }
   if (edge && Math.abs(x) > 2.94) {
     memory[-s].soft = 0;
     phase = "wipe";
@@ -4052,6 +4186,16 @@ function touched() {
     return;
   }
   if (phase === "fall") {
+    if (reason === "スパイク決定" && !focus) {
+      sound("floor");
+      burst = {
+        pos: b.clone(),
+        t: clock,
+        c: "#ffe479",
+        big: false,
+        ground: true,
+      };
+    }
     point(-s, reason || "ポイント！");
     return;
   }
@@ -4060,10 +4204,10 @@ function touched() {
     if (!soft && wall?.attack) {
       const shot = laneAim(wall.attack, -1);
       if (!blockLab()) {
-        shot.x += Math.random() * 1.34 - 0.67;
-        shot.z += Math.random() * 1.59 - 1.05;
+        shot.x = cl(shot.x + Math.random() * 1.78 - 0.89, -4.45, 4.45);
+        shot.z = cl(shot.z + Math.random() * 3.38 - 1.87, 3.85, 8.95);
       }
-      strike(-1, 0.51 + level * 0.1 + Math.random() * 0.29, false, shot);
+      strike(-1, 0.54 + level * 0.105 + Math.random() * 0.32, false, shot);
       return;
     }
     strike(-1, 0.51 + level * 0.1 + Math.random() * 0.29, soft, {
@@ -4089,7 +4233,7 @@ function touched() {
           },
     q = cmd?.q ?? 0;
   let reach = phase === "dig" ? (cmd?.soft || p.dive ? 1.62 : 1.19) : 1.1;
-  let cut =
+  const cut =
     phase === "dig" &&
     !human &&
     flight.kind !== "serve" &&
@@ -4260,6 +4404,15 @@ const wallWindow = {
   normal: "ブロック",
   soft: "ワイド",
 };
+const netWindows = new Map(
+  [shotWindow, setWindow, wallWindow, digWindow].map((w) => [
+    w,
+    { ...w, open: w.open + 0.05, close: w.close + 0.05 },
+  ]),
+);
+function bounds(w) {
+  return online && netWindows.has(w) ? netWindows.get(w) : w;
+}
 function timingWindow(side) {
   if (
     phase === "dig" &&
@@ -4292,6 +4445,11 @@ function pendingForBall() {
     ? pendingTouch
     : null;
 }
+function upgradeable(w, at = rem) {
+  const picked = w === wallWindow ? defense : queue;
+  const { open, close } = bounds(w);
+  return !!picked?.reserved && at >= close && at <= open;
+}
 function lockedAction(w) {
   return w === wallWindow ? !!defense : !!queue;
 }
@@ -4300,11 +4458,11 @@ function tapAction(soft) {
   const w = thumbMode() && timingWindow(me);
   if (w) {
     if (
-      lockedAction(w) ||
+      (lockedAction(w) && !upgradeable(w)) ||
       (online && (game?.action || game?.tick < 60 || !$("curtain").hidden))
     )
       return;
-    if (rem > w.open) {
+    if (rem > bounds(w).open) {
       // Keep the choice editable. Aim and the setter's target are sampled
       // at commit so a slide or a second tap can still change the play.
       pendingTouch = { soft, phase, ball: flight, side: me };
@@ -4329,13 +4487,20 @@ function commitTouch() {
 function timingHud(w) {
   const locked = lockedAction(w),
     pending = pendingForBall();
-  const hot = rem <= w.open && rem >= w.close && !locked;
-  $("sweet").style.right = (100 * w.close) / dur + "%";
-  $("sweet").style.width = (100 * (w.open - w.close)) / dur + "%";
+  const { close, open } = bounds(w);
+  const hot = rem <= open && rem >= close && (!locked || upgradeable(w));
+  $("sweet").style.right = (100 * close) / dur + "%";
+  $("sweet").style.width = (100 * (open - close)) / dur + "%";
   $("action").classList.toggle("now", hot);
   $("alt").classList.toggle("now", hot);
   $("action").classList.toggle("booked", !!pending && !pending.soft);
   $("alt").classList.toggle("booked", !!pending?.soft);
+  if (locked && hot) {
+    const cmd = w === wallWindow ? defense : queue;
+    text("title", (cmd.soft ? w.soft : w.normal) + "　予約中");
+    text("sub", "今押すとジャスト！");
+    return;
+  }
   if (w === digWindow) {
     const gap = dist(actor, actor.tx, actor.tz);
     const hint =
@@ -4395,7 +4560,7 @@ function timingHud(w) {
           ? labels[course] || "小ボタンでフェイント"
           : "小ボタンで速攻",
     );
-  } else if (rem > w.open) {
+  } else if (rem > open) {
     const chosen =
       w === wallWindow ? wall?.choice : w === shotWindow ? aimed : passPick;
     if (chosen) text("sub", "タップで予約　/　黄色でジャスト");
@@ -4432,12 +4597,24 @@ function play(soft, s = 1, reserved = false, pressedAt = rem) {
     (phase === "dig" && (flight.kind === "cover" || flight.help))
   )
     return;
+  const w = timingWindow(s);
+  const upgrade = w && !reserved && !focus && upgradeable(w, pressedAt);
   if (owner !== s) {
+    if (upgrade && w === wallWindow) {
+      defense = { soft, reserved: false, q: 1 };
+      for (const g of [guard, second]) if (g?.contact) g.contact.wide = soft;
+      return;
+    }
     if (phase === "hit" && !defense && rem <= 0.63) {
       defense = {
         soft,
         reserved,
-        q: reserved ? 0.83 : cl(1 - Math.abs(pressedAt - 0.155) * 1.45, 0, 1),
+        q: reserved
+          ? 0.83
+          : pressedAt >= bounds(wallWindow).close &&
+              pressedAt <= bounds(wallWindow).open
+            ? 1
+            : cl(1 - Math.abs(pressedAt - 0.155) * 1.45, 0, 1),
       };
       animate(guard, "block", -rem);
       for (let g of [guard, second])
@@ -4450,7 +4627,7 @@ function play(soft, s = 1, reserved = false, pressedAt = rem) {
       say("もう少し待とう", 0.33);
     return;
   }
-  if (queue) return;
+  if (queue && !upgrade) return;
   if (phase === "serve") {
     move = { ...aimAt(), meter: serveMeter };
     tip = soft;
@@ -4465,7 +4642,7 @@ function play(soft, s = 1, reserved = false, pressedAt = rem) {
   }
   let timing = pressedAt - 0.163;
   if (phase === "hit" && !focus) {
-    const { open, close } = shotWindow;
+    const { open, close } = bounds(shotWindow);
     timing =
       pressedAt > open
         ? 0.044 + (pressedAt - open) * 0.62
@@ -4473,7 +4650,7 @@ function play(soft, s = 1, reserved = false, pressedAt = rem) {
           ? -0.044 - (close - pressedAt) * 1.4
           : (pressedAt - (open + close) / 2) * (0.088 / (open - close));
   } else if (!focus && (phase === "set" || phase === "dig")) {
-    const { open, close } = phase === "dig" ? digWindow : setWindow;
+    const { open, close } = bounds(phase === "dig" ? digWindow : setWindow);
     timing = (pressedAt - (open + close) / 2) * (0.088 / (open - close));
   } else if (!focus) timing *= 0.82;
   if (phase === "hit" && !soft && has(actor, 19) && timing < -0.044) {
@@ -4499,7 +4676,7 @@ function play(soft, s = 1, reserved = false, pressedAt = rem) {
     queue.x = passPick === 1 ? -1 : 1;
   if (phase === "hit") actor.tip = soft;
   actor.dive = soft && phase === "dig" ? 1 : 0;
-  animate(actor, phase, -rem);
+  if (!upgrade) animate(actor, phase, -rem);
 }
 function step(dt) {
   clock += dt;
@@ -4579,7 +4756,7 @@ function step(dt) {
     }
     let len = Math.hypot(dx, dz),
       cap = humanSide(p.s) ? 6.8 : 5.32 + level * 0.38;
-    if (p === actor && phase === "dig" && queue?.soft) cap = 8.7;
+    if (p === actor && phase === "dig" && queue?.soft) cap = 8.2;
     cap *= 1 + 0.126 * dial(p, 5);
     const relative = p.contact ? clock - p.contact.at : 5;
     if (p !== actor && p !== guard && p !== second && !roaming)
@@ -4596,7 +4773,7 @@ function step(dt) {
       dist(p, p.tx, p.tz) > 1.45 &&
       len > 0.18;
     if (sprint) {
-      cap *= 1.41;
+      cap = Math.min(9.25, cap * 1.41);
       if (!flight.sprinted) {
         proc(p);
         flight.sprinted = true;
@@ -5232,18 +5409,48 @@ onblur = () => {
   resetStick();
 };
 oncontextmenu = (e) => e.preventDefault();
-let renderScale = 1,
+let pictureMode = "auto",
+  renderScale = 1,
   costTotal = 0,
   sampled = 0,
   lastAdjust = 0,
   fastWindows = 0;
+const grades = ["high", "auto", "light"];
+try {
+  const saved = localStorage.getItem("court.picture");
+  if (grades.includes(saved)) pictureMode = saved;
+} catch {}
 function baseRatio() {
+  const max =
+    pictureMode === "light" ? 1.1 : pictureMode === "high" ? 2.2 : 1.65;
+  const budget =
+    pictureMode === "high"
+      ? 2150000
+      : pictureMode === "light"
+        ? 840000
+        : 1500000;
   return Math.min(
-    1.45,
+    max,
     devicePixelRatio,
-    Math.sqrt(2300000 / (innerWidth * innerHeight)),
+    Math.sqrt(budget / (innerWidth * innerHeight)),
   );
 }
+function freshDisplay() {
+  costTotal = sampled = fastWindows = 0;
+  lastAdjust = performance.now();
+  renderScale = 1;
+  for (const el of $("picture").querySelectorAll("button"))
+    el.setAttribute("aria-pressed", el.dataset.grade === pictureMode);
+  resize();
+}
+for (const el of $("picture").querySelectorAll("button"))
+  el.onclick = () => {
+    pictureMode = el.dataset.grade;
+    try {
+      localStorage.setItem("court.picture", pictureMode);
+    } catch {}
+    freshDisplay();
+  };
 function performanceControl(ms, now) {
   if (
     !thumbMode() ||
@@ -5251,23 +5458,31 @@ function performanceControl(ms, now) {
     inDraft ||
     focus ||
     paused ||
+    game?.until ||
     ms <= 0 ||
-    now - lastAdjust < 1100
+    now - lastAdjust < 1400
   )
     return;
   costTotal += Math.min(100, ms);
   sampled++;
-  if (sampled < 22 || costTotal < 850) return;
-  const avg = costTotal / sampled;
-  const lastScale = renderScale;
-  fastWindows = avg < 19 ? fastWindows + 1 : 0;
-  if (avg > 27) renderScale = Math.max(0.66, renderScale - 0.17);
-  else if (fastWindows >= 3) {
-    renderScale = Math.min(1, renderScale + 0.17);
+  if (sampled < 22 || costTotal < 1000) return;
+  const avg = costTotal / sampled,
+    base = baseRatio();
+  // Keep the court above the CSS pixel grid on phones. Recover promptly
+  // when load subsides, without reallocating buffers every few frames.
+  const floor = Math.min(
+    1,
+    (pictureMode === "light" ? 1 : pictureMode === "high" ? 1.45 : 1.22) / base,
+  );
+  const old = renderScale;
+  fastWindows = avg < 21 ? fastWindows + 1 : 0;
+  if (avg > 28) renderScale = Math.max(floor, renderScale - 0.14);
+  else if (fastWindows >= 2) {
+    renderScale = Math.min(1, renderScale + 0.14);
     fastWindows = 0;
   }
-  if (lastScale !== renderScale) {
-    gpu.setPixelRatio(baseRatio() * renderScale);
+  if (Math.abs(old - renderScale) > 0.0001) {
+    gpu.setPixelRatio(base * renderScale);
     lastAdjust = now;
   }
   sampled = costTotal = 0;
@@ -5279,8 +5494,16 @@ function resize() {
     ar = w / h;
   gpu.setPixelRatio(baseRatio() * renderScale);
   gpu.setSize(w, h, false);
-  overlay.width = w;
-  overlay.height = h;
+  const eff = Math.min(
+    devicePixelRatio,
+    pictureMode === "light" ? 1 : 1.6,
+    Math.sqrt(1250000 / (w * h)),
+  );
+  overlay.width = Math.round(w * eff);
+  overlay.height = Math.round(h * eff);
+  overlay.style.width = w + "px";
+  overlay.style.height = h + "px";
+  ctx.setTransform(overlay.width / w, 0, 0, overlay.height / h, 0, 0);
   if (setCourt(ar)) return;
   cam.aspect = ar;
   cam.position.set(0, high ? 13.8 : 8.7, high ? 17.8 : 16.9);
@@ -5305,7 +5528,7 @@ onresize = () => {
   resize();
   if (paused) render();
 };
-resize();
+freshDisplay();
 const text = (id, t) => {
   if ($(id).textContent !== t) $(id).textContent = t;
 };
@@ -6387,6 +6610,7 @@ function draftStart(trial) {
   text("practice", training ? "試合に戻る" : "攻撃練習");
   text("approach", "操作　" + modes[attackMode]);
   $("reset").click();
+  freshDisplay();
   step(0);
   render();
 }
@@ -6550,7 +6774,7 @@ function openRoom(id, resume = false) {
       location.host +
       "/live/" +
       id +
-      "?v=5";
+      "?v=6";
     conn = resume
       ? new WebSocket(address, ["court-v5", "seat." + seat])
       : new WebSocket(address);
@@ -6706,7 +6930,7 @@ function beginMatch(teams) {
     finished: false,
   };
   $("reset").click();
-  resize();
+  freshDisplay();
   step(0);
   render();
   curtain(me === 1 ? "青凪　/　左コート" : "暁星　/　右コート", "3", true);
