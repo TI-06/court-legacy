@@ -17,11 +17,11 @@ def read(ws, expected=None, timeout=9):
     return msg
 
 def start():
-    a = op("create?v=6")
+    a = op("create?v=7")
     room = read(a, "hello")["num"]
     read(a, "lobby")
-    assert read(op(room+"?v=5"), "error")["why"] == "revision"
-    path = room + "?v=6"
+    assert read(op(room+"?v=6"), "error")["why"] == "revision"
+    path = room + "?v=7"
     b = op(path)
     assert read(b, "hello")["slot"] == 1
     read(a, "lobby")
@@ -44,7 +44,7 @@ if __name__ == "__main__":
     read(a, "resumed")
     read(b, "resumed")
     print("Single reconnect and seat reservation OK")
-    packet = [8,1,2,1,0,-220,-540,0,1,1,201]
+    packet = [8,1,2,1,0,-220,-540,3,1,1,201]
     a.send(json.dumps(packet))
     assert read(b) == packet
     b.close(4011)

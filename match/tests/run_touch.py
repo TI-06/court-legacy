@@ -47,7 +47,7 @@ def run():
                 HTMLCanvasElement.prototype.getContext=function(kind,...args){
                   return kind==='webgl2'?null:get.call(this,kind,...args)
                 };""")
-            for test in ["testPicture", "checkMotion", "stickDig", "sample", "testWindows", "netLab", "verifyOnline"]:
+            for test in ["coverAndPipe", "testPicture", "checkMotion", "stickDig", "sample", "testWindows", "netLab", "verifyOnline"]:
                 page.goto(URL)
                 result = page.evaluate(f"{test}()")
                 print(test, result)
@@ -63,7 +63,7 @@ def run():
                 if test == "netLab":
                     assert result["passes"] == 32 and result["minimumLead"] > 0
                 if test == "verifyOnline":
-                    assert result["same"] and result["stats"]["hit"] > 0
+                    assert result["same"] and result["stats"]["hit"] > 0 and result["stats"]["pipe"] > 0
         finally:
             browser.close()
 

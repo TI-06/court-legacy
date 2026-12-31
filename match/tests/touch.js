@@ -219,7 +219,7 @@ window.verifyOnline = () => {
             z = cl((pt.z - actor.z) * 2, -1, 1);
             if (rem < 0.21 && !queue) {
               a = 1;
-              if (phase === "set") pick = 2;
+              if (phase === "set") pick = hits % 3 === 0 ? 3 : 2;
               if (phase === "hit") {
                 tx = -Math.sign(flight.to.x) * 344;
                 tz = -s * 572;
@@ -258,6 +258,8 @@ window.verifyOnline = () => {
         prev = phase;
         phases.push([i, phase, owner, actor.n, ...scores]);
         stats[phase] = (stats[phase] || 0) + 1;
+        if (phase === "hit" && flight.back && actor.n === 3)
+          stats.pipe = (stats.pipe || 0) + 1;
       }
     }
     digest.push(JSON.stringify(phases));
@@ -419,4 +421,92 @@ window.testPicture = () => {
   for (let i = 0; i < 640; i++) performanceControl(16, (t += 16));
   assert(width() === auto, "restore");
   return { low, auto, highRes, floor };
+};
+
+window.coverAndPipe = () => {
+  inDraft = paused = training = stop = trio = focus = false;
+  four = true;
+  $("lobby").hidden = true;
+  const check = (ok, reason) => {
+    if (!ok) throw Error(reason);
+  };
+  control = 2;
+  server = -1;
+  setup();
+  step(0.01);
+  ball.position.set(0, 2.7, -8);
+  incoming(1, 0, 6.46, 1.2, 0.76);
+  while (rem > 0.05) step(0.005);
+  const team = side(1);
+  for (const p of team) {
+    pose(p);
+    protectNet(p);
+    p.r.updateMatrixWorld(true);
+  }
+  check(
+    team.filter((p) => p.contact?.kind === "dig" && touchPose(p)?.weight > 0.05)
+      .length === 1,
+    "receiver count",
+  );
+  const setter = team.find((a) => a.role === "setter"),
+    wing = team.find((a) => a.role === "approach"),
+    backup = team.find((a) => a.role === "backup");
+  const hands = (p) =>
+    p.arms[0].hand
+      .getWorldPosition(V())
+      .distanceTo(p.arms[1].hand.getWorldPosition(V()));
+  check(hands(actor) < 0.26 && hands(backup) > 0.6, "platform");
+  check(
+    setter.prepare > 0.85 && setter.r.position.y - actor.r.position.y > 0.19,
+    "setter readiness",
+  );
+  check(
+    wing.opening > 0.85 && wing.arms[0].arm.rotation.x < -0.16,
+    "wing approach",
+  );
+  check(backup.covering > 0.9, "cover readiness");
+  server = 1;
+  for (const isQuick of [false, true]) {
+    setup();
+    step(0.01);
+    toss(1, at(1, 3), 1);
+    render();
+    const opt = $("passLane").children[2],
+      rect = opt.getBoundingClientRect();
+    check(
+      !opt.hidden &&
+        rect.width >= 44 &&
+        rect.height >= 36 &&
+        document.elementFromPoint(
+          rect.x + rect.width / 2,
+          rect.y + rect.height / 2,
+        ) === opt,
+      "tap target",
+    );
+    thumbChoose("passLane", 1);
+    tapAction(isQuick);
+    thumbChoose("passLane", 3);
+    for (let k = 0; k < 400 && phase === "set"; k++) {
+      commitTouch();
+      step(0.005);
+    }
+    check(
+      phase === "hit" &&
+        actor.n === 3 &&
+        flight.back &&
+        flight.quick === isQuick,
+      "reserved back set",
+    );
+    while (rem > 0.396) step(0.005);
+    check(actor.z > 3.14, "takeoff behind line");
+    while (rem > 0.006) step(0.005);
+    for (let i = 1; i <= 3; i++) {
+      const path = attackPath(1, 1, false, laneAim(i, 1), 0, 0.9);
+      check(
+        !path.netFault && !path.antenna && path.margin <= 0,
+        "back shot " + i,
+      );
+    }
+  }
+  return "pass / setter / approach / cover, regular + quick back attack, three lanes";
 };
