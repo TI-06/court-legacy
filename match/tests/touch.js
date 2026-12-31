@@ -510,3 +510,144 @@ window.coverAndPipe = () => {
   }
   return "pass / setter / approach / cover, regular + quick back attack, three lanes";
 };
+
+window.swipeLab = () => {
+  let checks = 0;
+  function ok(condition, name) {
+    if (!condition) throw Error(name);
+    checks++;
+  }
+  $("lobby").hidden = true;
+  inDraft = paused = training = stop = high = false;
+  four = true;
+  server = 1;
+  clearReads();
+  setup();
+  const action = $("action");
+  const emit = (event, dx = 0, dy = 0, el = action) => {
+    el.setPointerCapture = () => {};
+    el.dispatchEvent(
+      new PointerEvent("pointer" + event, {
+        pointerType: "touch",
+        pointerId: 9,
+        clientX: 770 + dx,
+        clientY: 323 + dy,
+        cancelable: true,
+      }),
+    );
+  };
+  const hit = (s = 1) => {
+    setup();
+    owner = s;
+    ball.position.set(0.5 * s, 2.1, s * 1.3);
+    lift(s, at(s, 1), 1, 0.8, false);
+  };
+  const reserve = () => {
+    rem = 0.189;
+    commitTouch();
+  };
+  ok(gestureMode(), "fresh profile defaults to swipe");
+  render();
+  ok($("serveLane").hidden, "no overlap with buttons");
+  emit("down");
+  emit("move", 0, -37);
+  for (let i = 0; i < 60; i++) step(0.01);
+  ok(aimed.x < -2 && !serveMeter && !serveElapsed, "held serve");
+  emit("up", 0, -37);
+  step(0.01);
+  ok(serveElapsed > 0 && serveWaiting(), "release starts grace period");
+  emit("down");
+  emit("up");
+  ok(phase === "serve", "no premature serve");
+  for (let i = 0; i < 116; i++) step(0.01);
+  const before = serveMeter;
+  emit("down");
+  step(0.01);
+  emit("up");
+  ok(
+    phase === "throw" && move.x < 0 && move.meter === before,
+    "serve press time",
+  );
+  for (const [x, y, n] of [
+    [0, -30, 1],
+    [0, 30, 2],
+    [-27, 1, 3],
+  ]) {
+    setup();
+    toss(1, at(1, 3), 1);
+    emit("down");
+    emit("move", x, y);
+    emit("up", x, y);
+    reserve();
+    ok(
+      queue?.reserved && passPick === n && queue.back === (n === 3),
+      "set " + n,
+    );
+  }
+  for (const [y, n] of [
+    [-30, 1],
+    [30, 2],
+  ]) {
+    hit(-1);
+    emit("down");
+    emit("move", 0, y);
+    emit("up", 0, y);
+    reserve();
+    ok(defense?.reserved && wall.choice === n && wall.coverer, "block " + n);
+  }
+  hit();
+  stick = { x: 1, z: 1 };
+  emit("down");
+  emit("move", 0, -35);
+  reserve();
+  ok(queue?.reserved && queue.aim.x < 0, "held shot beats movement");
+  setup();
+  emit("up", 0, -35);
+  ok(!aimed && !pendingTouch, "old finger ignored");
+  hit();
+  emit("down");
+  emit("up", 0, 30);
+  rem = 0.275;
+  emit("down");
+  rem = 0.18;
+  commitTouch();
+  ok(!queue, "re-tap supersedes reservation");
+  emit("up");
+  ok(
+    queue?.q === 1 && !queue.reserved && queue.aim.x > 0,
+    "keeps aim and hot press",
+  );
+  hit();
+  emit("down");
+  emit("move", 0, 32);
+  emit("cancel");
+  ok(!aimed && !pendingTouch, "cancel");
+  hit();
+  emit("down", 0, 0, $("alt"));
+  emit("up", 0, -25, $("alt"));
+  reserve();
+  ok(queue.soft && queue.aim.x < 0 && Math.abs(queue.aim.z) < 4, "tip");
+  setup();
+  emit("down");
+  emit("up");
+  ok(aimed.x === 0, "neutral tap");
+  const order = [actor.n];
+  for (const s of [1, -1, -1, 1, -1, 1]) {
+    point(s, "test");
+    setup();
+    order.push(actor.n);
+  }
+  ok(order.join() === "2,2,2,2,3,3,0", "side out " + order);
+  $("toggleControls").click();
+  render();
+  ok(
+    !gestureMode() &&
+      localStorage.getItem("court.controls") === "buttons" &&
+      !$("serveLane").hidden,
+    "button mode",
+  );
+  $("toggleControls").click();
+  render();
+  ok(gestureMode() && $("serveLane").hidden, "swipe restored");
+  return { checks, order };
+};

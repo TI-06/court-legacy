@@ -47,8 +47,10 @@ def run():
                 HTMLCanvasElement.prototype.getContext=function(kind,...args){
                   return kind==='webgl2'?null:get.call(this,kind,...args)
                 };""")
-            for test in ["coverAndPipe", "testPicture", "checkMotion", "stickDig", "sample", "testWindows", "netLab", "verifyOnline"]:
+            for test in ["swipeLab", "coverAndPipe", "testPicture", "checkMotion", "stickDig", "sample", "testWindows", "netLab", "verifyOnline"]:
                 page.goto(URL)
+                if test != "swipeLab":
+                    page.evaluate("document.querySelector('[data-control=buttons]').click()")
                 result = page.evaluate(f"{test}()")
                 print(test, result)
                 if test == "sample":

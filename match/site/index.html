@@ -460,6 +460,16 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 #choices #picture [aria-pressed=true]{color:#051936;background:#84ebff}
 @media(max-height:340px){#choices{gap:6px}}
 @media(max-height:280px){#choices #picture button{height:30px}}
+#controls{display:grid;grid-template-columns:auto 1fr 1fr;gap:4px;align-items:center;background:#061a35cb;padding:3px;border-radius:12px;border:1px solid #84c7ef4d}
+#controls span{font-size:clamp(11px,1.6vw,15px);padding:0 .65em;color:#b4e6ff}
+#choices #controls button{border:none;justify-content:center;box-shadow:none;font-size:clamp(12px,1.55vw,16px);height:clamp(35px,10dvh,44px);border-radius:8px;padding:0 4px;background:transparent;color:#d2eeff}
+#choices #controls [aria-pressed=true]{background:#84ebff;color:#051936}
+#gestureGuide{position:fixed;right:var(--east);bottom:calc(var(--floor) + var(--action) + 9px);padding:6px 10px;border-radius:12px;color:#e5faff;border:1px solid #8beaff80;background:#041937db;pointer-events:none;z-index:4;white-space:nowrap;font:bold clamp(10px,1.5vw,13px) sans-serif}
+#gestureGuide.tracking{color:#8affe9;border-color:currentColor}
+#stick #knob{will-change:transform}
+#modal #toggleControls{width:100%;margin:2px 0 0;color:#a6faff}
+@media(orientation:landscape) and (max-height:460px){#choices{gap:clamp(4px,2vh,9px)}}
+@media(orientation:landscape) and (max-height:300px){#choices #controls button,#choices #picture button{height:27px}#choices button,#pin{height:35px}#choices{gap:3px}}
 </style>
 <canvas id="court"></canvas><canvas id="effects" style="position:fixed;inset:0;pointer-events:none"></canvas><div class="v"></div>
 <div id="score"><small id="mode">CPU MATCH　 /　5点先取</small><span>青凪<i id="s1">●</i></span><b id="a">0</b><span class="red">暁星<i id="s2"></i></span><b id="b">0</b></div>
@@ -467,7 +477,7 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 <div id="opp" hidden>2P</div><div id="p2hint"></div><div id="marker">1P</div><div id="flash"></div>
 <div id="hud"><div id="title"></div><div id="bar"><div id="good"></div><div id="sweet"></div><div id="tick"></div></div><div id="sub"></div></div>
 <div id="padZone" hidden></div><div id="stick"><div id="knob"></div></div>
-<button id="alt"><span id="altT"></span><kbd>SHIFT</kbd></button><button id="action"><span id="actT"></span><kbd>SPACE</kbd></button>
+<div id="gestureGuide" hidden></div><button id="alt"><span id="altT"></span><kbd>SHIFT</kbd></button><button id="action"><span id="actT"></span><kbd>SPACE</kbd></button>
 <div hidden id="filmTop">
  <div><small>COURT LEGACY　 /　6 vs 6</small><b id="motionName">助走</b></div>
  <div><button id="shot">次の動作 ›</button><button id="closeFilm">試合へ戻る</button></div>
@@ -488,6 +498,7 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 <div id="lobby">
  <div class="poster"><div class="badge">4 ON 4　 /　 VOLLEYBALL</div><h1>COURT<br><em>LEGACY</em></h1></div>
  <div id="choices">
+  <div id="controls" role="group" aria-label="右手の操作"><span>操作</span><button data-control="swipe" type="button">スワイプ</button><button data-control="buttons" type="button">ボタン</button></div>
   <div id="picture" role="group" aria-label="試合の画質"><span>画質</span><button data-grade="high" type="button">高画質</button><button data-grade="auto" type="button">自動</button><button data-grade="light" type="button">軽量</button></div>
   <button id="cpuGame">CPUと対戦 <span>▶</span></button>
   <button id="make">ルームを作る <span>＋</span></button>
@@ -518,12 +529,12 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 </div>
 <div id="modal" hidden><section><small>COURT LEGACY　/　LIVE</small><h2 id="heading">タイムアウト</h2><div id="touchHelp">
 <div><b>左親指</b>　移動。助走は円へひと押し。</div>
-<div><b>右親指</b>　サーブは指を離してから。トス・スパイク・ブロックは早押しで予約、黄色でジャスト。</div>
+<div><b>右親指</b>　<span id="rightHelp"></span></div>
 <div><b>守備</b>　レシーブを先に押して円へ移動。遠い球はダイブ。ブロックの逆側は味方がカバー。</div>
 </div><p id="guide">相手のトス中に 1 でストレート、2 でクロスを塞ぎ、黄色で Space。空いた側は味方が守ります。</p>
 <p>移動　スティック / WASD / 矢印<br>プレー　大ボタン / Space　　特殊　小ボタン / Shift<br>視点　カメラ / C　　照準を解除　R</p>
 <p>足元の円まで自分で移動。緑の範囲で押し、黄色を狙おう。スパイクは1・2・3か画面のボタンで先にコースを予約。2Pはテンキー。相手コートをタップすると照準を固定できます。ライン外は赤、ネットにかかりやすいコースはオレンジです。</p>
 <p>特殊ボタンで安全なサーブ、ダイブ、速攻、フェイント、ワイドブロック。跳ね返りは味方が自動カバーします。</p>
-<div class="twos"><button id="swap">4人制で最初から</button><button id="servePractice">サーブ練習を開始</button></div><div class="twos"><button id="editTeam">選手を選び直す</button><button id="approach">助走　助走補助</button></div><button id="resume">試合に戻る</button><div class="twos"><button id="speed">試合速度　ゆっくり</button><button id="difficulty">CPU　標準</button><button id="sound">効果音　ON</button><button id="assist">移動補助　弱</button></div><div class="twos"><button id="reset">最初からやり直す</button><button id="homeCpu">タイトルへ戻る</button></div></section></div>
+<button id="toggleControls"></button><div class="twos"><button id="swap">4人制で最初から</button><button id="servePractice">サーブ練習を開始</button></div><div class="twos"><button id="editTeam">選手を選び直す</button><button id="approach">助走　助走補助</button></div><button id="resume">試合に戻る</button><div class="twos"><button id="speed">試合速度　ゆっくり</button><button id="difficulty">CPU　標準</button><button id="sound">効果音　ON</button><button id="assist">移動補助　弱</button></div><div class="twos"><button id="reset">最初からやり直す</button><button id="homeCpu">タイトルへ戻る</button></div></section></div>
 <div id="error" hidden>描画を開始できませんでした。ブラウザを更新してください。</div>
-<script src="/match.js?v=7"></script></html>
+<script src="/match.js?v=8"></script></html>

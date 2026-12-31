@@ -1662,6 +1662,7 @@ function planRun(p) {
     lane,
     depth,
     duration: rem,
+    approachTime: rem,
     automatic: !controlled(p) || attackMode === 1,
     contact: flight.to.clone(),
     gap,
@@ -1679,7 +1680,7 @@ function limitApproach(p, plan) {
     dx = plan.lane - p.x;
   const stride = Math.min(
     1,
-    (span * 5.65) / Math.max(0.001, Math.hypot(dx, dz)),
+    (span * 6.2) / Math.max(0.001, Math.hypot(dx, dz)),
   );
   plan.lane = p.x + dx * stride;
   plan.depth = (p.z + dz * stride) * p.s - 0.364;
@@ -1737,7 +1738,11 @@ function runStep(p, dt) {
     p.spd = mix(p.spd, cl(speed / 6.9, 0, 1), dt * 18);
     p.step += dt * Math.min(25, speed * 3.88);
     p.yaw =
-      mix(plan.yaw, 0, smooth(-plan.duration, -0.52, t)) +
+      mix(
+        plan.yaw,
+        0,
+        smooth(-plan.duration, Math.max(-0.52, -plan.duration + 0.11), t),
+      ) +
       0.17 * Math.sin(pi * cl((t + 0.92) / 0.6, 0, 1));
   }
   p.age = t;
@@ -1807,7 +1812,7 @@ function attackLegs(p, t, y, wgt) {
     let z = cl(mix(ankleZ, air[1], airborne), -0.54, 0.61),
       v = mix(ankleY, air[0], airborne);
     let x = u * (0.127 + 0.079 * smooth(0.16, 0.45, t));
-    if (t > 0.442 && right) z += 0.088 * smooth(0.51, 0.693, t);
+    if (t > 0.442 && right) z += 0.048 * smooth(0.55, 0.706, t);
     let d = V(x, v, z),
       len = cl(d.length(), 0.08, 0.8489);
     d.normalize();
@@ -1917,7 +1922,10 @@ function swingArms(p, t, weight) {
       target.lerp(at, blend);
       if (p.tip) {
         const soft = smooth(-0.044, 0.052, t) * (1 - smooth(0.079, 0.31, t));
-        target.lerp(V(0.013, 0.41, -0.354), soft * 0.88);
+        target.lerp(
+          V(0.013, 0.41, -0.354),
+          soft * 0.88 * smooth(0.004, 0.105, t),
+        );
         curl = mix(curl, -0.08, soft);
       }
     }
@@ -2470,6 +2478,14 @@ function legsPose(p, y, up, bend, wide) {
     let dx = u * (wide * (1 - walk * 0.64)) + stride * vx,
       dz = u * (0.136 + 0.05 * Math.sin(p.n * 8)) * (1 - walk) + stride * vz;
     let dy = 0.064 - y + 0.016 + lift;
+    // Keep the trailing foot planted as the hips move into a lunge.
+    if (p.contact?.kind === "dig") {
+      const leanX = r.position.x - p.x,
+        leanZ = r.position.z - p.z;
+      const plant = (u === 1 ? 0.65 : 0.36) / p.height;
+      dx -= (C * leanX - S * leanZ) * plant;
+      dz -= (S * leanX + C * leanZ) * plant;
+    }
     const k = cl(up * 2.3, 0, 1);
     const wall = p.contact?.kind === "block",
       platform = p.contact?.kind === "dig";
@@ -2592,7 +2608,12 @@ function pose(p) {
   y = mix(y, 0.908, ease(up * 1.9));
   const t = p.run?.time ?? 9;
   const w = p.run
-    ? smooth(-p.run.duration, -0.73, t) * (1 - smooth(0.561, 0.734, t))
+    ? smooth(
+        -p.run.approachTime,
+        Math.max(-0.73, -p.run.approachTime + 0.13),
+        t,
+      ) *
+      (1 - smooth(0.561, 0.734, t))
     : 0;
   if (w) {
     let [hips, pitch, turn, lean] = track(t, trunk);
@@ -2718,7 +2739,21 @@ function pose(p) {
     }
   }
   r.position.set(p.x, height * y + up, p.z);
-  p.shade.position.set(p.x, 0.018, p.z);
+  if (action?.c.kind === "dig") {
+    // Reach with the trunk, follow the ball and then settle back over the feet.
+    const t = action.t,
+      spot = action.c.spot;
+    const dx = spot.x - p.x,
+      dz = spot.z + 0.827 * s - p.z;
+    const reach = smooth(-0.217, -0.013, t) * (1 - smooth(0.027, 0.287, t));
+    const span = Math.min(
+      1,
+      (p.dive ? 0.56 : 0.38) / Math.max(0.01, Math.hypot(dx, dz)),
+    );
+    r.position.x += dx * span * reach;
+    r.position.z += dz * span * reach;
+  }
+  p.shade.position.set(r.position.x, 0.018, r.position.z);
   legsPose(p, y, up, bend, wide);
   if (w && (p.run.automatic || p.run.plant)) attackLegs(p, t, y, w);
   for (let { u, arm, fore } of arms) {
@@ -2864,8 +2899,9 @@ let second = null,
   cpuSoft = false,
   reason = "",
   memory;
-let lastWall;
+let lastWall, serveOrder;
 function clearReads() {
+  serveOrder = { 1: 2, "-1": 1 };
   lastWall = { 1: 0, "-1": 0 };
   memory = { 1: { soft: 0, hard: 0, x: 0 }, "-1": { soft: 0, hard: 0, x: 0 } };
 }
@@ -2923,7 +2959,11 @@ function resetServeGauge() {
   serveMeter = 0;
 }
 function holdingCourse() {
-  return swipe?.name === "serveLane" || courtFinger !== null;
+  return (
+    swipe?.name === "serveLane" ||
+    (strokeNow()?.serve && swipe.moved) ||
+    courtFinger !== null
+  );
 }
 function serveWaiting() {
   return !aimed || holdingCourse() || serveElapsed < 0.28;
@@ -2967,7 +3007,8 @@ const side = (s) =>
   people.filter((p) => p.s === s && (!smallGame() || p.n < countNow()));
 const at = (s, n) => people[(s === 1 ? 0 : 6) + n],
   dist = (p, x, z) => Math.hypot(p.x - x, p.z - z);
-const libero = (s) => at(s, smallGame() ? 2 : 5);
+const libero = (s) =>
+  at(s, fourGame() && !training ? serveOrder[s] : smallGame() ? 2 : 5);
 function formation() {
   for (const p of people) {
     suit(p);
@@ -3086,6 +3127,7 @@ function animate(p, m, t = 0) {
 function setup() {
   pendingTouch = null;
   if (online) stage++;
+  courtAim = false;
   swipe = null;
   passPick = 0;
   servePick = 0;
@@ -3171,6 +3213,9 @@ function feedBall() {
     if (g) g.contact.at = clock + dur + (g === guard ? 0.085 : 0.126);
 }
 function point(w, txt) {
+  // Service stays with the current player until a side-out. Each side has its own index.
+  if (fourGame() && !training && w !== server)
+    serveOrder[w] = (serveOrder[w] + 1) % 4;
   for (const p of people) {
     p.tx = p.x;
     p.tz = p.z;
@@ -3190,6 +3235,8 @@ function point(w, txt) {
 }
 function aerial(x, y, z, d) {
   pendingTouch = null;
+  swipe = null;
+  courtAim = false;
   if (online) stage++;
   let b = ball.position;
   flight = {
@@ -3303,7 +3350,13 @@ function incoming(s, x, z, d, strength, kind = "serve") {
       planted * 0.53 +
       0.46 * (1 - rushed) -
       (seam && !prepared ? 0.22 * rushed : 0);
-    pressure = Math.max(pressure, chosen.travel - available + 0.29 * rushed);
+    pressure = Math.max(
+      pressure,
+      chosen.travel -
+        available +
+        0.29 * rushed +
+        0.64 * smooth(4, 12, combo) * rushed,
+    );
   }
   if (!human && pressure > -0.08) {
     actor.dive = 0.85;
@@ -3498,6 +3551,14 @@ function drift(p, roam) {
     x = mix(x, (dx * mag) / gap, guide);
     z = mix(z, (dz * mag) / gap, guide);
   }
+  // A committed dive gets one last step, never a longer invisible arm.
+  if (phase === "dig" && queue && rem < 0.235) {
+    const range = queue.soft ? (has(p, 18) ? 2.55 : 1.91) : 0.81;
+    if (gap < range && (queue.soft || (control === 1 && closing))) {
+      const pull = Math.min(1, 1.85 / Math.max(0.01, gap));
+      return [dx * pull, dz * pull];
+    }
+  }
   if (phase === "set" && rem < 0.34 && gap < 0.47) return [0, 0];
   if (control === 1 && gap < 0.125 && closing) return [0, 0];
   let factor =
@@ -3520,8 +3581,8 @@ function jumpDrive(p, plan, t, dt) {
     const dx = plan.lane - p.x - vx,
       dz = plan.depth * s - p.z - vz,
       d = Math.hypot(dx, dz);
-    if (control === 1 && d < (attackMode === 2 ? 0.73 : 0.55)) {
-      let limit = Math.min(0.46 / Math.max(0.01, d), 1);
+    if (control === 1 && d < (attackMode === 2 ? 0.83 : 0.78)) {
+      let limit = Math.min(0.58 / Math.max(0.01, d), 1);
       vx += dx * limit;
       vz += dz * limit;
     }
@@ -3690,7 +3751,7 @@ function startAssist(p, plan, t) {
   if (input.x * x + input.z * z > 0.24 * d || d < 0.22) {
     if (flight.back && p.z * p.s < 3.14) return;
     const normal = Math.max(0.01, -0.4 - t);
-    if (d > normal * 6.1 + 0.38) return;
+    if (d > normal * 6.14 + 0.06) return;
     plan.automatic = true;
     plan.guided = true;
     plan.fromX = p.x;
@@ -3705,7 +3766,7 @@ function uiActions(ready, bat) {
   const practice = training && !servingDrill() && !duo && !focus && !blockLab();
   const defending = !focus && phase === "hit" && owner !== me && !duo;
   $("lessons").hidden = !blockLab();
-  $("wallLane").hidden = !defending;
+  $("wallLane").hidden = gestureMode() || !defending;
   if (blockLab() && phase === "hit")
     text("mode", "ブロック練習　/　" + feed + "球目");
   if (focus) $("skillRead").hidden = true;
@@ -3755,7 +3816,7 @@ function uiActions(ready, bat) {
     text("sub", blockLab() ? "着地点を確認" : "次はトス");
   }
   $("variants").hidden = !practice;
-  $("aimLane").hidden = !bat || focus || !!queue;
+  $("aimLane").hidden = gestureMode() || !bat || focus || !!queue;
   $("playerName").hidden = focus;
   if (focus) return;
   const p = selected,
@@ -3835,6 +3896,8 @@ function aimAt(soft = false, s = owner) {
       x: aimed.x,
       z: soft ? -s * cl(Math.abs(aimed.z), 1.25, 4.55) : aimed.z,
     };
+  if (phase === "hit" && !stepping && gestureMode() && s === me && !aimed)
+    return { x: 0, z: -s * (soft ? 2.36 : 6.43) };
   const aiming = phase !== "hit" || !controlled(actor) || rem <= 0.409;
   if (
     phase === "hit" &&
@@ -4245,6 +4308,11 @@ function strike(s, q, soft, a, timing = 0) {
     reach *=
       1 - 0.32 * smooth(0.8, 1, power) * (1 - 0.62 * smooth(0.83, 0.99, swing));
   }
+  const fatigue = smooth(4, 12, combo);
+  if (!soft && power > 0.72 && fatigue > 0 && !specialist) {
+    reach *= 1 - 0.19 * fatigue;
+    t *= 1 - 0.16 * fatigue * smooth(0.72, 0.96, power);
+  }
   let blocked =
     height > 0.48 &&
     cover < reach &&
@@ -4486,6 +4554,13 @@ function touched() {
     reach += 0.76;
     if (miss > 0.72 && miss <= reach) proc(p);
   }
+  // Only register a contact when the player has brought their platform under the ball.
+  if (phase === "dig") {
+    const limit = (p.dive || cmd?.soft ? 0.67 : 0.51) + 0.055 * dial(p, 2);
+    if (dist(p, p.tx, p.tz) > limit) miss = reach + 1;
+  }
+  if (phase === "hit" && dist(p, b.x - 0.207 * s, b.z + 0.488 * s) > 0.32)
+    miss = reach + 1;
   if (
     phase === "hit" &&
     flight.back &&
@@ -4691,6 +4766,8 @@ function tapAction(soft) {
   play(soft);
 }
 function commitTouch() {
+  const g = strokeNow();
+  if (g?.hot && !g.done && rem <= (online ? 0.185 : 0.097)) finishStroke(g);
   if (!pendingTouch || paused || focus || inDraft) return;
   const w = timingWindow(me),
     intent = pendingForBall();
@@ -4700,6 +4777,7 @@ function commitTouch() {
   }
   if (rem > w.commit) return;
   pendingTouch = null;
+  if (g) g.done = true;
   play(intent.soft, me, true);
 }
 function timingHud(w) {
@@ -4806,7 +4884,7 @@ function play(soft, s = 1, reserved = false, pressedAt = rem) {
     }
     if (serveWaiting()) return;
   }
-  if (online && !stepping) return queueLocal(soft, reserved);
+  if (online && !stepping) return queueLocal(soft, reserved, pressedAt);
   if (inDraft && !focus) return;
   if (
     paused ||
@@ -4897,6 +4975,68 @@ function play(soft, s = 1, reserved = false, pressedAt = rem) {
   if (phase === "hit") actor.tip = soft;
   actor.dive = soft && phase === "dig" ? 1 : 0;
   if (!upgrade) animate(actor, phase, -rem);
+}
+// Resolve crossings with teammates, preserving ball carriers, planted feet and manual input.
+function giveRoom(dt) {
+  if (phase === "serve" || phase === "point" || phase === "feed" || !dt) return;
+  for (let i = 0; i < people.length; i++) {
+    const p = people[i];
+    if (!p.r.visible) continue;
+    for (let j = i + 1; j < people.length; j++) {
+      const o = people[j];
+      if (!o.r.visible || p.s !== o.s) continue;
+      let x = p.x - o.x,
+        z = p.z - o.z,
+        r2 = x * x + z * z;
+      if (r2 >= 0.84 * 0.84) continue;
+      const free = (a) =>
+        !a.run && a !== actor && a !== guard && a !== second && a.jump < 0.055;
+      let left = free(p),
+        right = free(o);
+      // Protect landing space for both the hitter and the blocker.
+      if (!left && !right) {
+        if (
+          ((o.run && o.run.time > 0) || o.jump > 0.054) &&
+          p.jump < 0.04 &&
+          !p.run
+        )
+          left = true;
+        else if (
+          ((p.run && p.run.time > 0) || p.jump > 0.054) &&
+          o.jump < 0.04 &&
+          !o.run
+        )
+          right = true;
+        else continue;
+      }
+      if (left && right) {
+        if (p.n === 1 && p.s !== owner && controlled(p)) left = false;
+        else if (o.n === 1 && o.s !== owner && controlled(o)) right = false;
+      }
+      const d = Math.sqrt(r2);
+      if (d < 0.001) {
+        x = -1;
+        z = 0;
+      } else {
+        x /= d;
+        z /= d;
+      }
+      const speed = Math.max(0, -(p.vx - o.vx) * x - (p.vz - o.vz) * z);
+      const amount =
+        Math.min(
+          dt * 6.25,
+          Math.max(0, 0.72 - d) + speed * dt * smooth(0.84, 0.66, d),
+        ) / (left && right ? 2 : 1);
+      if (left) {
+        p.x = cl(p.x + x * amount, -4.75, 4.75);
+        p.z = p.s * cl((p.z + z * amount) * p.s, 0.585, 9.54);
+      }
+      if (right) {
+        o.x = cl(o.x - x * amount, -4.75, 4.75);
+        o.z = o.s * cl((o.z - z * amount) * o.s, 0.585, 9.54);
+      }
+    }
+  }
 }
 function step(dt) {
   clock += dt;
@@ -4996,16 +5136,32 @@ function step(dt) {
         let ax = p.x - o.x,
           az = p.z - o.z,
           d = Math.hypot(ax, az);
-        if (d > 0 && d < 1.12) {
-          let force = (1.12 - d) / d;
-          dx += ax * force;
-          dz += az * force;
+        if (d > 0.001 && d < 1.95) {
+          // Steer around a body about to cross the route instead of colliding and reversing.
+          const closing = -(dx * ax + dz * az) / d;
+          if (closing > 0) {
+            const cross = (dx * az - dz * ax) / d;
+            const side = Math.abs(cross) > 0.08 ? Math.sign(cross) : 1;
+            const steer =
+              side *
+              smooth(1.9, 0.66, d) *
+              Math.max(0, 1 - Math.abs(cross) / 1.19) *
+              Math.min(2.6, closing + 0.35);
+            dx += (az / d) * steer;
+            dz -= (ax / d) * steer;
+          }
+          if (d < 1.17) {
+            const force = ((1.17 - d) * 1.28) / d;
+            dx += ax * force;
+            dz += az * force;
+          }
         }
       }
     }
     let len = Math.hypot(dx, dz),
       cap = humanSide(p.s) ? 6.8 : 5.32 + level * 0.38;
-    if (p === actor && phase === "dig" && queue?.soft) cap = 8.2;
+    if (p === actor && phase === "dig" && queue?.soft)
+      cap = has(p, 18) ? 9.22 : 8.2;
     cap *= 1 + 0.126 * dial(p, 5);
     const relative = p.contact ? clock - p.contact.at : 5;
     if (p !== actor && p !== guard && p !== second && !roaming)
@@ -5065,7 +5221,9 @@ function step(dt) {
           : len < 0.42
             ? 20
             : 13;
-    let aMax = (manual ? 92 : 42) * dt * (sprint ? 1.59 : 1);
+    let aMax = (manual ? 84 : 42) * dt * (sprint ? 1.59 : 1);
+    if (manual && p === actor && phase === "dig" && queue?.soft && rem < 0.235)
+      aMax = dt * 108;
     p.vx += cl((goalX - p.vx) * accel * dt, -aMax, aMax);
     p.vz += cl((goalZ - p.vz) * accel * dt, -aMax, aMax);
     p.x = cl(p.x + p.vx * dt, -4.75, 4.75);
@@ -5160,6 +5318,7 @@ function step(dt) {
         : 0;
     contactClock(p);
   }
+  giveRoom(dt);
   if (phase === "feed") {
     if ((wait -= dt) <= 0) feedBall();
     return;
@@ -5221,6 +5380,7 @@ function step(dt) {
 function pause(v) {
   if (online && v) return;
   paused = v;
+  if (v) $("gestureGuide").hidden = true;
   swipe = null;
   text("approach", "操作　" + modes[attackMode]);
   $("servePractice").hidden = duo;
@@ -5355,6 +5515,7 @@ function pick(e) {
       courtFinger = e.pointerId;
       resetServeGauge();
     }
+    courtAim = true;
     servePick = 0;
     course = 0;
     aimed = { x: cl(v.x, -5.48, 5.48), z: me * cl(v.z * me, -10.8, -0.63) };
@@ -5395,7 +5556,8 @@ function steer(e) {
   const v = Math.hypot(x, z),
     dead = thumbMode() ? Math.min(7, r.width * 0.067) : 0,
     limit = thumbMode() ? Math.min(35, r.width * 0.29) : r.width * 0.31;
-  const scale = v <= dead ? 0 : Math.min(1, (v - dead) / (limit - dead)) / v;
+  const u = cl((v - dead) / (limit - dead), 0, 1);
+  const scale = v <= dead ? 0 : (u * (0.74 + 0.26 * u)) / v;
   stick = { x: x * scale, z: z * scale };
   $("knob").style.transform =
     "translate(" + stick.x * 61 + "%," + stick.z * 61 + "%)";
@@ -5427,11 +5589,262 @@ for (let el of [$("stick"), $("padZone")]) {
         if (e.pointerId === stickId) resetStick();
       };
 }
-for (let id of ["action", "alt"])
-  $(id).onpointerdown = (e) => {
+// A gesture belongs to one flight only. Neither movement nor a held finger may
+// choose a course for the next player after an automatic switch.
+let inputMode = "swipe";
+try {
+  if (localStorage.getItem("court.controls") === "buttons")
+    inputMode = "buttons";
+} catch {}
+const gestureMode = () => inputMode === "swipe" && thumbMode() && !focus;
+function selectControls(value, save = true) {
+  inputMode = value;
+  swipe = null;
+  resetStick();
+  for (const b of document.querySelectorAll("[data-control]"))
+    b.setAttribute("aria-pressed", String(b.dataset.control === value));
+  text(
+    "toggleControls",
+    value === "swipe"
+      ? "操作　スワイプ　→　ボタンに変更"
+      : "操作　ボタン　→　スワイプに変更",
+  );
+  $("rightHelp").textContent =
+    value === "swipe"
+      ? "大ボタンを押して滑らせる。早押しで予約、黄色で再タップ。小ボタンで特殊技。"
+      : "コースを選んで大ボタン。早押しで予約、黄色で再タップ。";
+  if (save)
+    try {
+      localStorage.setItem("court.controls", value);
+    } catch {}
+}
+for (const b of document.querySelectorAll("[data-control]"))
+  b.onclick = () => selectControls(b.dataset.control);
+$("toggleControls").onclick = () =>
+  selectControls(inputMode === "swipe" ? "buttons" : "swipe");
+
+function strokeNow() {
+  return swipe?.name === "stroke" &&
+    swipe.phase === phase &&
+    swipe.owner === owner &&
+    swipe.flight === flight
+    ? swipe
+    : null;
+}
+function dragCourse(e, g) {
+  if (!g || g.done) return;
+  const dx = e.clientX - g.x,
+    dy = e.clientY - g.y,
+    d = Math.hypot(dx, dy);
+  if (d < 8 && !g.moved) return;
+  g.moved = true;
+  const radius = cl(innerHeight * 0.13, 38, 60);
+  if (g.serve || g.win === shotWindow) {
+    const soft = g.soft && !g.serve;
+    // Preserve the full range when a thumb starts near a screen edge.
+    const reach = cl(
+      (high ? innerWidth - g.x : innerHeight - g.y) - 10,
+      22,
+      radius,
+    );
+    const lateral = high ? dx : dy;
+    const span = lateral > 0 ? reach : radius;
+    const length = cl(
+      (Math.hypot(high ? dy : dx, (lateral * radius) / span) - 6) / radius,
+      0,
+      1.13,
+    );
+    const side = cl(lateral / span, -1.12, 1.12);
+    const x = side * (g.serve ? 3.64 : soft ? 3.68 : 4.12);
+    const depth = g.serve
+      ? 5.62 + length * 2.83
+      : soft
+        ? 1.51 + 2.12 * length
+        : 4.52 + 3.94 * length;
+    aimed = { x, z: -me * depth };
+    course = servePick = 0;
+    if (g.serve) resetServeGauge();
+  } else if (g.win === setWindow) {
+    if (d > 7)
+      passPick =
+        fourGame() && Math.abs(dx) > Math.abs(dy) * 1.26 ? 3 : dy < 0 ? 1 : 2;
+  } else if (g.win === wallWindow && Math.abs(dy) > 6) {
+    const i = dy < 0 ? 1 : 2;
+    if (i !== g.lane) {
+      chooseLane(i, me);
+      g.lane = i;
+    }
+  }
+}
+function finishStroke(g) {
+  if (!g || g.done) return;
+  g.done = true;
+  if (g.serve) {
+    if (g.moved || (!g.armed && !g.soft)) {
+      if (!aimed) aimed = { x: 0, z: -me * 7.13 };
+      resetServeGauge();
+      return;
+    }
+    if (!aimed) aimed = { x: 0, z: -me * 7.13 };
+    if (!g.soft && g.elapsed < 0.28) return;
+    serveMeter = g.meter;
+    tapAction(g.soft);
+    return;
+  }
+  if (g.hot) {
+    pendingTouch = null;
+    play(g.soft, me, false, g.at);
+  }
+}
+for (const id of ["action", "alt"]) {
+  const el = $(id),
+    soft = id === "alt";
+  el.onpointerdown = (e) => {
     e.preventDefault();
-    tapAction(id === "alt");
+    const win = timingWindow(me),
+      serve = phase === "serve" && owner === me;
+    if (!gestureMode() || win === digWindow) return tapAction(soft);
+    if (
+      (!serve && !win) ||
+      paused ||
+      stop ||
+      inDraft ||
+      swipe ||
+      (online && (!$("curtain").hidden || !game || game.action))
+    )
+      return;
+    if (win && lockedAction(win) && !upgradeable(win)) return;
+    const g = (swipe = {
+      id: e.pointerId,
+      name: "stroke",
+      phase,
+      owner,
+      flight,
+      soft,
+      serve,
+      win,
+      x: e.clientX,
+      y: e.clientY,
+      at: rem,
+      hot: !!win && rem <= bounds(win).open,
+      armed: !!aimed,
+      elapsed: serveElapsed,
+      meter: serveMeter,
+      previous: pendingTouch,
+      target: aimed,
+      pick: passPick,
+      course,
+      originalWall: wall?.choice,
+    });
+    el.setPointerCapture(e.pointerId);
+    if (serve) return;
+    if (win === setWindow && !passPick) passPick = 1;
+    if (
+      win === shotWindow &&
+      (!aimed || (pendingForBall() && pendingTouch.soft !== soft && !courtAim))
+    ) {
+      aimed = { x: 0, z: -me * (soft ? 2.36 : 6.43) };
+      course = 0;
+    }
+    if (!g.hot) tapAction(soft);
+    else {
+      pendingTouch = null;
+      if (rem <= (online ? 0.185 : 0.097)) finishStroke(g);
+    }
   };
+  el.onpointermove = (e) => {
+    const g = strokeNow();
+    if (g && g.id === e.pointerId) dragCourse(e, g);
+  };
+  el.onpointerup =
+    el.onpointercancel =
+    el.onlostpointercapture =
+      (e) => {
+        if (swipe?.name !== "stroke" || e.pointerId !== swipe.id) return;
+        const g = strokeNow();
+        swipe = null;
+        if (!g || g.done) return;
+        if (e.type === "pointerup") {
+          dragCourse(e, g);
+          finishStroke(g);
+        } else {
+          pendingTouch = g.previous;
+          aimed = g.target;
+          passPick = g.pick;
+          course = g.course;
+          if (g.win === wallWindow && g.originalWall)
+            chooseLane(g.originalWall, me);
+        }
+      };
+}
+let courtAim = false;
+function gestureHud(ready, can, bat, blocking) {
+  const guide = $("gestureGuide"),
+    active =
+      gestureMode() &&
+      !paused &&
+      !inDraft &&
+      (ready || (can && phase !== "dig"));
+  guide.hidden = !active;
+  if (!active) return;
+  const g = strokeNow();
+  let hint = "";
+  if (ready) {
+    hint =
+      aimed && !g?.moved
+        ? "黄色でタップ　/　なぞって変更"
+        : high
+          ? "← 左　右 →"
+          : "↑ 奥側　↓ 手前側";
+    text("actT", aimed ? "サーブ" : "狙う");
+    text(
+      "title",
+      g?.moved
+        ? "指を離すとゲージ開始"
+        : !aimed
+          ? "大ボタンをなぞって狙う"
+          : serveWaiting()
+            ? "コース決定"
+            : "黄色でサーブ！",
+    );
+    text("sub", aimed ? "小ボタンで安全サーブ" : "タップなら中央へ");
+  } else if (blocking) {
+    const choice = g?.lane || wall?.choice;
+    hint = "↑ ストレート　↓ クロス";
+    if (choice && !defense) text("title", labels[choice] + "を塞ぐ");
+  } else if (phase === "set") {
+    const n = setOptions();
+    hint = "↑ " + n[0] + "　↓ " + n[1] + (fourGame() ? "　↔ バック" : "");
+    if (passPick && !queue)
+      text(
+        "title",
+        n[passPick - 1] + "へ" + (pendingForBall() || g ? "　予約中" : ""),
+      );
+  } else if (bat) {
+    hint = high
+      ? "← 左　右 →　長く引くと深く"
+      : "↑ 奥側　↓ 手前側　長く引くと深く";
+    if (g?.moved && aimed && !queue)
+      text(
+        "title",
+        outMargin(aimed.x, aimed.z) > 0
+          ? "ラインの外"
+          : (g.soft ? "フェイント" : "スパイク") + "　狙いを調整中",
+      );
+  }
+  if (guide.textContent !== hint) guide.textContent = hint;
+  guide.classList.toggle("tracking", !!g && !g.done);
+  if (!ready && !queue && !defense && rem > 0.42)
+    text(
+      "sub",
+      g
+        ? "指を離しても予約をキープ"
+        : pendingForBall()
+          ? "予約済み　/　黄色で再タップ"
+          : "右ボタンをなぞって予約",
+    );
+}
+
 function setOptions() {
   const wings = actor.n === 1 ? [0, 2] : actor.n === 0 ? [1, 2] : [0, 1];
   if (me < 0) wings.reverse();
@@ -5511,7 +5924,8 @@ for (const name of ["aimLane", "wallLane", "serveLane", "passLane"]) {
 let touchLabels = null;
 function thumbUI(ready, can, bat, blocking) {
   const touch = thumbMode(),
-    live = touch && !focus && !inDraft;
+    live = touch && !focus && !inDraft,
+    gest = gestureMode();
   if (touchLabels !== touch) {
     touchLabels = touch;
     for (let id of ["aimLane", "wallLane"])
@@ -5521,8 +5935,8 @@ function thumbUI(ready, can, bat, blocking) {
           : b.dataset.label;
   }
   $("padZone").hidden = !live || !landscape;
-  $("serveLane").hidden = !live || !ready;
-  $("passLane").hidden = !live || !can || phase !== "set" || !!queue;
+  $("serveLane").hidden = gest || !live || !ready;
+  $("passLane").hidden = gest || !live || !can || phase !== "set" || !!queue;
   if (!live) return;
   if (ready) {
     pressed("serveLane", servePick - 1);
@@ -6202,6 +6616,7 @@ function render() {
   }
   uiActions(ready, bat);
   thumbUI(ready, can, bat, blocking);
+  gestureHud(ready, can, bat, blocking);
   gpu.render(scene, cam);
   effects();
 }
@@ -6212,6 +6627,8 @@ function holdCourt() {
     pos = ball.position.clone(),
     rotation = ball.rotation.clone();
   const snapshot = {
+    serveOrder,
+    lastWall,
     wall,
     highlight,
     until,
@@ -6254,6 +6671,8 @@ function holdCourt() {
   const oldFlash = $("flash").textContent;
   return () => {
     ({
+      serveOrder,
+      lastWall,
       wall,
       highlight,
       until,
@@ -6768,7 +7187,8 @@ function showDraft() {
         "--spot",
         (id % 5) * 25 + "% " + (Math.floor(id / 5) * 100) / 3 + "%",
       );
-      b.querySelector("small").textContent = slots[i];
+      b.querySelector("small").textContent =
+        fourGame() && i === 2 ? "右翼・初球" : slots[i];
       b.querySelector("b").textContent = cast[id].name.split(" ")[0];
     }
   }
@@ -6974,6 +7394,7 @@ function lobby(v = "") {
   key = {};
   resetStick();
   swipe = null;
+  $("gestureGuide").hidden = true;
   $("draft").classList.remove("locked");
   document.body.classList.remove("net", "film", "duo");
   $("modal").hidden =
@@ -7074,7 +7495,7 @@ function openRoom(id, resume = false) {
       location.host +
       "/live/" +
       id +
-      "?v=7";
+      "?v=8";
     conn = resume
       ? new WebSocket(address, ["court-v5", "seat." + seat])
       : new WebSocket(address);
@@ -7248,7 +7669,7 @@ function endMatch() {
   curtain(won === me ? "勝利" : "敗北", scores.join("　−　"));
   send({ type: "end" });
 }
-function queueLocal(soft, reserved = false) {
+function queueLocal(soft, reserved = false, pressedAt = rem) {
   if (
     !game ||
     game.finished ||
@@ -7275,7 +7696,7 @@ function queueLocal(soft, reserved = false) {
       phase === "serve"
         ? 1 + Math.round(serveMeter * 1000)
         : timingWindow(me)
-          ? 1 + Math.round(rem * 1000)
+          ? 1 + Math.round(pressedAt * 1000)
           : 0,
     x: Math.round((aim?.x || 0) * 100),
     z: Math.round((aim?.z || 0) * 100),
@@ -7420,6 +7841,7 @@ $("roomNum").onclick = async () => {
 
 lobby();
 
+selectControls(inputMode, false);
 setup();
 step(0);
 cam.updateMatrixWorld();
