@@ -2884,6 +2884,7 @@ function animate(p, m, t = 0) {
   p.heightJump = m === "hit" && phase === "throw" ? 0.58 : 0.86;
 }
 function setup() {
+  pendingTouch = null;
   if (online) stage++;
   swipe = null;
   passPick = 0;
@@ -2969,6 +2970,7 @@ function feedBall() {
     if (g) g.contact.at = clock + dur + (g === guard ? 0.085 : 0.126);
 }
 function point(w, txt) {
+  pendingTouch = null;
   sound("point");
   scores[w === 1 ? 0 : 1]++;
   $("a").textContent = scores[0];
@@ -2982,6 +2984,7 @@ function point(w, txt) {
   impact = 0.18;
 }
 function aerial(x, y, z, d) {
+  pendingTouch = null;
   if (online) stage++;
   let b = ball.position;
   flight = {
@@ -3494,8 +3497,9 @@ function uiActions(ready, bat) {
               : "1・2・3 でコース予約　/　黄色で打つ",
       );
     }
-    $("sweet").style.right = 7 / dur + "%";
-    $("sweet").style.width = 22 / dur + "%";
+    $("sweet").style.right = (100 * shotWindow.close) / dur + "%";
+    $("sweet").style.width =
+      (100 * (shotWindow.open - shotWindow.close)) / dur + "%";
     $("good").style.width = Math.min(100, 58 / dur) + "%";
   }
 }
@@ -4125,7 +4129,147 @@ function touched() {
     strike(s, q, cmd.soft, cmd.aim, cmd.timing);
   }
 }
-function play(soft, s = 1) {
+// Windows are expressed in simulation seconds before contact. Never depend
+// on local input state for the rate of a networked match.
+const shotWindow = {
+  open: 0.34,
+  close: 0.075,
+  commit: 0.2,
+  normal: "スパイク",
+  soft: "フェイント",
+};
+const setWindow = {
+  open: 0.3,
+  close: 0.09,
+  commit: 0.19,
+  normal: "トス",
+  soft: "速攻",
+};
+const wallWindow = {
+  open: 0.27,
+  close: 0.075,
+  commit: 0.19,
+  normal: "ブロック",
+  soft: "ワイド",
+};
+function timingWindow(side) {
+  if (phase === "set" && owner === side) return setWindow;
+  if (phase === "hit") return owner === side ? shotWindow : wallWindow;
+  return null;
+}
+function rallyRate() {
+  if (focus) return 1;
+  if (!online && !thumbMode())
+    return phase === "hit" && humanSide(owner) && rem < 0.54 ? 0.71 : 1;
+  if (phase === "hit") return mix(0.54, 1, smooth(0.35, 0.65, rem));
+  if (phase === "set" && (online || owner === me))
+    return mix(0.66, 1, smooth(0.31, 0.53, rem));
+  return 1;
+}
+let pendingTouch = null;
+function pendingForBall() {
+  return pendingTouch &&
+    pendingTouch.ball === flight &&
+    pendingTouch.phase === phase &&
+    pendingTouch.side === me
+    ? pendingTouch
+    : null;
+}
+function lockedAction(w) {
+  return w === wallWindow ? !!defense : !!queue;
+}
+function tapAction(soft) {
+  if (inDraft || focus || paused || stop) return;
+  const w = thumbMode() && timingWindow(me);
+  if (w) {
+    if (
+      lockedAction(w) ||
+      (online && (game?.action || game?.tick < 60 || !$("curtain").hidden))
+    )
+      return;
+    if (rem > w.open) {
+      // Keep the choice editable. Aim and the setter's target are sampled
+      // at commit so a slide or a second tap can still change the play.
+      pendingTouch = { soft, phase, ball: flight, side: me };
+      return;
+    }
+    pendingTouch = null;
+  }
+  play(soft);
+}
+function commitTouch() {
+  if (!pendingTouch || paused || focus || inDraft) return;
+  const w = timingWindow(me),
+    intent = pendingForBall();
+  if (!intent || !w || lockedAction(w)) {
+    pendingTouch = null;
+    return;
+  }
+  if (rem > w.commit) return;
+  pendingTouch = null;
+  play(intent.soft, me, true);
+}
+function timingHud(w) {
+  const locked = lockedAction(w),
+    pending = pendingForBall();
+  const hot = rem <= w.open && rem >= w.close && !locked;
+  $("sweet").style.right = (100 * w.close) / dur + "%";
+  $("sweet").style.width = (100 * (w.open - w.close)) / dur + "%";
+  $("action").classList.toggle("now", hot);
+  $("alt").classList.toggle("now", hot);
+  $("action").classList.toggle("booked", !!pending && !pending.soft);
+  $("alt").classList.toggle("booked", !!pending?.soft);
+  if (locked) {
+    const cmd = w === wallWindow ? defense : queue;
+    text(
+      "title",
+      (cmd.soft ? w.soft : w.normal) +
+        (cmd.reserved
+          ? "　予約で実行"
+          : cmd.q >= 0.94
+            ? "　ジャスト！"
+            : "　入力 OK"),
+    );
+    text(
+      "sub",
+      w === wallWindow
+        ? labels[wall?.choice] || "正面"
+        : w === shotWindow
+          ? labels[course] || ""
+          : "",
+    );
+    return;
+  }
+  if (pending) {
+    text("title", (pending.soft ? w.soft : w.normal) + "　予約中");
+    text(
+      "sub",
+      hot ? "今押すとジャスト！" : "コース変更 OK　/　黄色で再タップ",
+    );
+    return;
+  }
+  if (hot) {
+    text("title", "今だ！　" + w.normal);
+    text(
+      "sub",
+      w === wallWindow
+        ? labels[wall?.choice] || "正面"
+        : w === shotWindow
+          ? labels[course] || "小ボタンでフェイント"
+          : "小ボタンで速攻",
+    );
+  } else if (rem > w.open) {
+    const chosen =
+      w === wallWindow ? wall?.choice : w === shotWindow ? aimed : passPick;
+    if (chosen) text("sub", "タップで予約　/　黄色でジャスト");
+    else if (w === setWindow) text("sub", "トス先を選んで予約");
+    else if (w === wallWindow) text("sub", "塞ぐ側を選んで予約");
+    else if (actor.run?.automatic || !controlled(actor))
+      text("sub", "コースを選んで予約");
+  }
+}
+
+function play(soft, s = 1, reserved = false, pressedAt = rem) {
   if (
     !stepping &&
     !soft &&
@@ -4142,7 +4286,7 @@ function play(soft, s = 1) {
     }
     if (serveWaiting()) return;
   }
-  if (online && !stepping) return queueLocal(soft);
+  if (online && !stepping) return queueLocal(soft, reserved);
   if (inDraft && !focus) return;
   if (
     paused ||
@@ -4153,7 +4297,11 @@ function play(soft, s = 1) {
     return;
   if (owner !== s) {
     if (phase === "hit" && !defense && rem <= 0.63) {
-      defense = { soft, q: cl(1 - Math.abs(rem - 0.13) * 2, 0, 1) };
+      defense = {
+        soft,
+        reserved,
+        q: reserved ? 0.83 : cl(1 - Math.abs(pressedAt - 0.155) * 1.45, 0, 1),
+      };
       animate(guard, "block", -rem);
       for (let g of [guard, second])
         if (g && g.contact) {
@@ -4178,14 +4326,18 @@ function play(soft, s = 1) {
     say("もう少し待とう", 0.33);
     return;
   }
-  let timing = rem - 0.163;
+  let timing = pressedAt - 0.163;
   if (phase === "hit" && !focus) {
+    const { open, close } = shotWindow;
     timing =
-      rem > 0.29
-        ? 0.044 + (rem - 0.29) * 0.62
-        : rem < 0.07
-          ? -0.044 - (0.07 - rem) * 1.4
-          : (rem - 0.18) * 0.38;
+      pressedAt > open
+        ? 0.044 + (pressedAt - open) * 0.62
+        : pressedAt < close
+          ? -0.044 - (close - pressedAt) * 1.4
+          : (pressedAt - (open + close) / 2) * (0.088 / (open - close));
+  } else if (!focus && phase === "set") {
+    const { open, close } = setWindow;
+    timing = (pressedAt - (open + close) / 2) * (0.088 / (open - close));
   } else if (!focus) timing *= 0.82;
   if (phase === "hit" && !soft && has(actor, 19) && timing < -0.044) {
     timing *= 0.24;
@@ -4193,14 +4345,18 @@ function play(soft, s = 1) {
   }
   queue = {
     soft,
+    reserved,
     ...axes(s),
     aim: aimAt(soft, s),
     timing,
-    q: cl(
-      1 - Math.max(0, Math.abs(timing) - 0.044) * (timing < 0 ? 4.85 : 2.68),
-      0,
-      1,
-    ),
+    q: reserved
+      ? 0.84
+      : cl(
+          1 -
+            Math.max(0, Math.abs(timing) - 0.044) * (timing < 0 ? 4.85 : 2.68),
+          0,
+          1,
+        ),
   };
   if (phase === "set" && passPick && (online || (s === 1 && thumbMode())))
     queue.x = passPick === 1 ? -1 : 1;
@@ -4676,7 +4832,7 @@ for (let el of [$("stick"), $("padZone")]) {
 for (let id of ["action", "alt"])
   $(id).onpointerdown = (e) => {
     e.preventDefault();
-    play(id === "alt");
+    tapAction(id === "alt");
   };
 function setOptions() {
   const wings = actor.n === 1 ? [0, 2] : actor.n === 0 ? [1, 2] : [0, 1];
@@ -4732,7 +4888,7 @@ for (const name of ["aimLane", "wallLane", "serveLane", "passLane"]) {
       if (under === $("action") || under === $("alt")) {
         if (name === "serveLane" && under === $("action")) return;
         swipe = null;
-        play(under === $("alt"));
+        tapAction(under === $("alt"));
       }
     };
     btn.onpointerup =
@@ -4825,6 +4981,12 @@ function thumbUI(ready, can, bat, blocking) {
       ? serveMeter > 0.79 && serveMeter < 0.9
       : can && !queue && !defense && rem <= 0.29 && rem > 0.053),
   );
+  const win = timingWindow(me);
+  if (win) timingHud(win);
+  else {
+    $("action").classList.remove("booked");
+    $("alt").classList.remove("booked", "now");
+  }
   if (phase === "feed")
     text(
       "sub",
@@ -5733,11 +5895,37 @@ function pressed(id, n) {
   );
 }
 // The draft and the match share the same keyed character art.
+// Chin anchors in the 220 px front-view sprites, measured separately for each player.
+const chins = [
+  [122, 208],
+  [120, 206],
+  [113, 209],
+  [113, 205],
+  [110, 203],
+  [118, 203],
+  [122, 203],
+  [112, 201],
+  [111, 202],
+  [114, 203],
+  [121, 198],
+  [116, 198],
+  [113, 198],
+  [110, 198],
+  [110, 198],
+  [116, 196],
+  [120, 196],
+  [113, 196],
+  [110, 196],
+  [112, 196],
+];
 function paintBust() {
   const canvas = $("bust"),
     c = canvas.getContext("2d"),
     face = heads[star]?.[0].image;
-  if (!face) return;
+  if (!face) {
+    canvas.hidden = true;
+    return;
+  }
   const red = teamIndex === 1;
   c.clearRect(0, 0, 320, 320);
   const shape = (path, color, stroke) => {
@@ -5755,8 +5943,16 @@ function paintBust() {
     dark = red ? "#70142c" : "#0b2768",
     base = red ? "#dd293c" : "#164fb3",
     accent = red ? "#ffab44" : "#66edff";
-  shape("M112 152H208L213 206L242 226L160 286L78 226L107 206Z", skin, ink);
-  shape("M112 174L209 165L211 198L141 240Z", "#78372888");
+  // A tapered neck set behind the jaw, with a shadow that follows the chin.
+  shape(
+    "M123 151H197L198 187Q198 201 218 212L203 230L160 252L117 230L102 212Q122 201 122 187Z",
+    skin,
+    ink,
+  );
+  shape("M122 168L198 168L198 190L160 216L130 204L119 197Z", "#66242a77");
+  shape("M122 186L145 234L114 215Z", "#81332c50");
+  shape("M199 191L176 236L198 214L209 209Z", "#79352c42");
+  shape("M143 223L159 227L175 223L161 231Z", "#75362c72");
   shape(
     "M107 199L115 220L160 244L205 220L213 199L232 209L292 233Q305 238 313 276L320 324H0L7 276Q15 238 28 233L88 209Z",
     base,
@@ -5778,14 +5974,28 @@ function paintBust() {
     shape("M57 320L71 294L95 320Z", dark);
     c.restore();
   }
-  shape("M218 271L238 269L236 292L227 298L216 293Z", "#fff");
-  shape("M219 274H235L227 292Z", accent);
+  shape("M228 267L248 265L246 288L237 294L226 289Z", "#fff");
+  shape("M229 270H245L237 288Z", accent);
   shape("M89 284L103 270L107 273L110 269L119 282L108 276Z", "#fff");
   c.fillStyle = "white";
   c.font = "italic 900 26px Arial";
   c.textAlign = "center";
-  c.fillText(red ? "AKATSUKI" : "AONAGI", 160, 307);
-  c.drawImage(face, 50, 0, 220, 220);
+  c.fillText(red ? "AKATSUKI" : "AONAGI", 160, 309, 135);
+  const [cx, cy] = chins[star];
+  // Keep hair from the next row out of the neckline.
+  const zoom = 191 / cy,
+    limit = (cy + 3) / 220;
+  c.drawImage(
+    face,
+    0,
+    0,
+    face.width,
+    face.height * limit,
+    160 - cx * zoom,
+    5,
+    220 * zoom,
+    220 * zoom * limit,
+  );
   canvas.hidden = false;
 }
 let rosterKey = "",
@@ -6026,6 +6236,7 @@ bindAll("lessons", (i) => {
 });
 bindAll("wallLane", (i) => chooseLane(i + 1, 1));
 const reasons = {
+  revision: "対戦バージョンが違います。2人ともページを再読み込みしてください。",
   full: "このルームは満員か、対戦中です。",
   missing: "ルームが見つかりません。番号を確認してください。",
   expired: "ルームの有効時間が過ぎました。",
@@ -6094,7 +6305,8 @@ function openRoom(id) {
         "//" +
         location.host +
         "/live/" +
-        id,
+        id +
+        "?v=2",
     );
   } catch {
     return lobby("接続できませんでした。");
@@ -6254,7 +6466,7 @@ function endMatch() {
   curtain(won === me ? "勝利" : "敗北", scores.join("　−　"));
   send({ type: "end" });
 }
-function queueLocal(soft) {
+function queueLocal(soft, reserved = false) {
   if (
     !game ||
     game.finished ||
@@ -6276,13 +6488,20 @@ function queueLocal(soft) {
   game.action = {
     a: soft ? 2 : 1,
     stage,
-    meter: phase === "serve" ? 1 + Math.round(serveMeter * 1000) : 0,
+    reserved,
+    meter:
+      phase === "serve"
+        ? 1 + Math.round(serveMeter * 1000)
+        : timingWindow(me)
+          ? 1 + Math.round(rem * 1000)
+          : 0,
     x: Math.round((aim?.x || 0) * 100),
     z: Math.round((aim?.z || 0) * 100),
     pick: passPick,
   };
 }
 function frame() {
+  commitTouch();
   const a = game.action;
   game.action = null;
   const ax = axes(me);
@@ -6298,7 +6517,7 @@ function frame() {
     a?.z || 0,
     a?.pick || 0,
     a?.stage ?? stage,
-    0,
+    a?.reserved ? 1 : 0,
     a?.meter ?? 0,
   ];
 }
@@ -6318,7 +6537,11 @@ function runBoth(first, secondPacket) {
       // Use the gauge seen at the moment the server tapped, independent of network delay.
       if (s === owner && phase === "serve" && a[10] >= 1 && a[10] <= 1001)
         serveMeter = (a[10] - 1) / 1000;
-      play(a[3] === 2, s);
+      // Both peers use the press time, not the time the packet arrived.
+      const win = timingWindow(s);
+      const pressed =
+        win && a[10] > 0 ? cl((a[10] - 1) / 1000, rem, rem + 0.2) : rem;
+      play(a[3] === 2, s, !!win && a[9] === 1, pressed);
       aimed = old;
       passPick = prior;
     }
@@ -6367,7 +6590,7 @@ function advance() {
         if (me === 1) runBoth(a, b);
         else runBoth(b, a);
       }
-      step(0.0076);
+      step(0.0076 * rallyRate());
       g.remaining--;
       g.nextPart += 10;
     }
@@ -6443,13 +6666,11 @@ function loop(now) {
       dt -= t;
       freeze -= t;
     }
-    dt *=
-      (slow ? 0.76 : 1) *
-      (training ? 0.85 : 1) *
-      (phase === "hit" && humanSide(owner) && rem < 0.54 ? 0.71 : 1);
+    dt *= (slow ? 0.76 : 1) * (training ? 0.85 : 1);
     while (dt > 0 && !paused) {
+      commitTouch();
       let t = Math.min(0.01, dt);
-      step(t);
+      step(t * rallyRate());
       dt -= t;
     }
     render();

@@ -4,7 +4,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/live/version")
-      return Response.json({ game: "court-legacy", version: 1, team: 4 });
+      return Response.json({ game: "court-legacy", version: 2, team: 4 });
     if (!/^\/live\/(create|[1-9]\d{5})$/.test(url.pathname))
       return fail(404, "Not found");
     if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket")
@@ -12,6 +12,7 @@ export default {
     if (req.headers.get("Origin") !== url.origin)
       return fail(403, "Wrong origin");
     const create = url.pathname.endsWith("/create");
+    const version = url.searchParams.get("v") === "2" ? 2 : 1;
     for (let i = 0; i < 5; i++) {
       const num = create
         ? String(
@@ -21,7 +22,9 @@ export default {
       const stub = env.COURTS.get(env.COURTS.idFromName("duel1:" + num));
       const r = await stub.fetch(
         "https://room/" + num + (create ? "/host" : "/guest"),
-        { headers: { Upgrade: "websocket" } },
+        {
+          headers: { Upgrade: "websocket", "X-Match-Version": String(version) },
+        },
       );
       if (!create || r.status !== 409) return r;
     }
@@ -78,22 +81,33 @@ export class MatchRoom {
     const [, num, role] = new URL(req.url).pathname.split("/"),
       host = role === "host",
       socks = this.players();
+    const version = Number(req.headers.get("X-Match-Version")) || 1;
     if (host && socks.length) return fail(409, "Occupied");
     const [client, w] = Object.values(new WebSocketPair());
     const reply = () => new Response(null, { status: 101, webSocket: client });
+    // An old cached client must never run a different clock from its opponent.
+    const mismatch =
+      !host &&
+      socks.length === 1 &&
+      (socks[0].deserializeAttachment().version ?? 1) !== version;
     if (
       !host &&
-      (socks.length !== 1 ||
+      (mismatch ||
+        socks.length !== 1 ||
         socks[0].deserializeAttachment().slot !== 0 ||
         socks[0].deserializeAttachment().started)
     ) {
       w.accept();
-      tell(w, { type: "error", why: socks.length ? "full" : "missing" });
+      tell(w, {
+        type: "error",
+        why: mismatch ? "revision" : socks.length ? "full" : "missing",
+      });
       w.close(1000, "Unavailable");
       return reply();
     }
     this.ctx.acceptWebSocket(w);
     w.serializeAttachment({
+      version,
       slot: host ? 0 : 1,
       team: null,
       started: false,
