@@ -894,3 +894,152 @@ window.approachLab = () => {
   changes.disconnect();
   return "two wings, late steering, neutral, wrong way and stable HUD";
 };
+window.strideLab = () => {
+  $("lobby").hidden = true;
+  four = true;
+  inDraft = stop = paused = training = focus = online = false;
+  server = 1;
+  setup();
+  let worst = 0,
+    narrowest = 9;
+  const p = at(1, 1);
+  p.alert = p.readiness = p.prepare = p.opening = p.covering = p.brake = 0;
+  for (const speed of [1, 2.5, 4.5, 6.7]) {
+    for (const side of [false, true]) {
+      p.x = 0;
+      p.step = 0;
+      p.z = 5;
+      p.spd = speed / 6.9;
+      p.gaitX = side ? speed : 0;
+      p.gaitZ = side ? 0 : -speed;
+      let count = 0,
+        slip = 0;
+      const prev = {};
+      for (let j = 0; j < 240; j++) {
+        const dt = 1 / 120;
+        p.x += p.gaitX * dt;
+        p.z += p.gaitZ * dt;
+        advanceStride(p, speed, dt);
+        pose(p);
+        p.r.updateMatrixWorld(true);
+        for (const { foot, u } of p.legs) {
+          const v = V().setFromMatrixPosition(foot.matrixWorld),
+            a = prev[u];
+          if (!Number.isFinite(v.x + v.y + v.z) || v.y < 0.058 * p.height)
+            throw Error("shoe through floor");
+          if (a && Math.max(a.y, v.y) < 0.071 * p.height) {
+            slip += Math.hypot(v.x - a.x, v.z - a.z);
+            count++;
+          }
+          prev[u] = v;
+        }
+        narrowest = Math.min(narrowest, prev[1].x - prev[-1].x);
+      }
+      if (count < 120) throw Error("insufficient foot support");
+      worst = Math.max(worst, (slip * 120) / (count * speed));
+    }
+  }
+  if (worst > 0.14 || narrowest < 0.12)
+    throw Error(JSON.stringify({ worst, narrowest }));
+  return { worst, narrowest };
+};
+window.finishLab = () => {
+  const verify = (v, msg) => {
+    if (!v) throw Error(msg);
+  };
+  $("lobby").hidden = true;
+  four = true;
+  inDraft = stop = paused = training = focus = online = high = false;
+  me = server = 1;
+  function fire(
+    lane,
+    { jump = 0.8, tip = false, out = false, block = false } = {},
+  ) {
+    scores = [0, 0];
+    clearReads();
+    setup();
+    ball.position.set(0.5, 2.1, 1.3);
+    lift(1, at(1, 1), 1, -0.82, false);
+    ball.position.copy(flight.to);
+    const aim = laneAim(lane, 1);
+    if (out) aim.x = 4.9;
+    if (block) aim.x = 2.85; // Avoid the extra cut on a preset when centering the block.
+    const path = attackPath(1, 1, tip, aim, 0, 1);
+    wall.choice = block ? lane : 3 - lane;
+    guard.jump = jump;
+    guard.z = -0.62;
+    guard.x = path.bx + (block ? 0 : 1.18);
+    strike(1, 1, tip, aim);
+  }
+  fire(2, { jump: 0 });
+  verify(!flight.through, "uncontested shot");
+  fire(1, { tip: true });
+  verify(!flight.through, "tip");
+  fire(1, { out: true });
+  verify(phase === "out" && !flight.through, "out");
+  fire(2, { block: true });
+  verify(phase === "rebound" && !flight.through, "stuff block");
+  fire(2);
+  verify(flight.through && flight.through.crossAt < dur, "cross time");
+  // The original arc survives the dig -> fall transition but its live clock
+  // still comes from the current flight. Reject NaN endpoints on either side.
+  const checkTrail = () => {
+    const line = ctx.lineTo;
+    let segments = 0;
+    ctx.lineTo = function (x, y) {
+      verify(Number.isFinite(x + y), "invalid trail position");
+      segments++;
+      line.call(this, x, y);
+    };
+    try {
+      render();
+    } finally {
+      ctx.lineTo = line;
+    }
+    verify(segments >= 5, "missing ball trail");
+  };
+  flight.t = (flight.through.crossAt + dur) * 0.5;
+  step(0);
+  checkTrail();
+  actor.x = actor.tx;
+  actor.z = actor.tz;
+  flight.pressure = -1;
+  ball.position.copy(flight.to);
+  touched();
+  verify(
+    phase === "set" && !flight.through && !burst?.ground,
+    "saved by defense",
+  );
+  for (const lane of [1, 2]) {
+    fire(lane);
+    verify(flight.through?.lane === lane, "wrong lane");
+    flight.pressure = 1;
+    ball.position.copy(flight.to);
+    touched();
+    verify(phase === "fall" && scores[0] === 0, "premature score");
+    step(0.008);
+    checkTrail();
+    for (let i = 0; phase === "fall" && i < 150; i++) step(0.008);
+    render();
+    verify(
+      phase === "point" &&
+        scores[0] === 1 &&
+        burst?.lane === lane &&
+        $("flash").textContent.includes(labels[lane]),
+      "finish",
+    );
+    for (let i = 0; i < 100; i++) {
+      step(0.01);
+      if (i === 24) verify(ball.position.y > 0.5, "no bounce");
+      verify(ball.position.y >= RADIUS, "bounce below floor");
+    }
+    verify(ball.position.y === RADIUS && scores[0] === 1, "second score");
+    for (let i = 0; i < 90; i++) step(0.01);
+    render();
+    verify(
+      phase === "serve" && !burst && !$("flash").classList.contains("finish"),
+      "stale finish",
+    );
+  }
+  return "line, cross, dig, no block, stuff, tip, out, next serve";
+};

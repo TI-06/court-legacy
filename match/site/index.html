@@ -471,6 +471,10 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 #modal #toggleControls{width:100%;margin:2px 0 0;color:#a6faff}
 @media(orientation:landscape) and (max-height:460px){#choices{gap:clamp(4px,2vh,9px)}}
 @media(orientation:landscape) and (max-height:300px){#choices #controls button,#choices #picture button{height:27px}#choices button,#pin{height:35px}#choices{gap:3px}}
+#flash{-webkit-text-stroke:0;text-shadow:0 2px 2px #041126,1px 0 1px #071329,-1px 0 1px #071329;font-family:Arial,"Hiragino Sans","Noto Sans JP",sans-serif;font-weight:900}
+#flash.finish{font-style:normal;text-shadow:0 2px 1px #08142e;color:#fff4bc;background:linear-gradient(102deg,#09243d00,#051a34ec 12% 88%,#09243d00);padding:.18em 1.3em;border-bottom:2px solid #ffcf55;letter-spacing:.035em;top:14%;font-size:clamp(15px,min(3vw,5dvh),28px)}
+@media(prefers-reduced-motion:no-preference){#flash.finish{animation:killIn .22s ease-out both}}
+@keyframes killIn{from{transform:translateX(-57%) skewX(-14deg) scale(.84);opacity:.2}65%{transform:translateX(-49%) skewX(-9deg) scale(1.045)}to{transform:translateX(-50%) skewX(-9deg)}}
 </style>
 <canvas id="court"></canvas><canvas id="effects" style="position:fixed;inset:0;pointer-events:none"></canvas><div class="v"></div>
 <div id="score"><small id="mode">CPU MATCH　 /　5点先取</small><span>青凪<i id="s1">●</i></span><b id="a">0</b><span class="red">暁星<i id="s2"></i></span><b id="b">0</b></div>
@@ -538,4 +542,4 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 <p>特殊ボタンで安全なサーブ、ダイブ、速攻、フェイント、ワイドブロック。跳ね返りは味方が自動カバーします。</p>
 <button id="toggleControls"></button><div class="twos"><button id="swap">4人制で最初から</button><button id="servePractice">サーブ練習を開始</button></div><div class="twos"><button id="editTeam">選手を選び直す</button><button id="approach">助走　助走補助</button></div><button id="resume">試合に戻る</button><div class="twos"><button id="speed">試合速度　ゆっくり</button><button id="difficulty">CPU　標準</button><button id="sound">効果音　ON</button><button id="assist">移動補助　弱</button></div><div class="twos"><button id="reset">最初からやり直す</button><button id="homeCpu">タイトルへ戻る</button></div></section></div>
 <div id="error" hidden>描画を開始できませんでした。ブラウザを更新してください。</div>
-<script src="/match.js?v=10"></script></html>
+<script src="/match.js?v=11"></script></html>

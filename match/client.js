@@ -1645,6 +1645,13 @@ function sound(kind) {
     noise(2140, 0.29, 0.19, 1.06, 0.05, 65);
     return;
   }
+  if (kind === "winner") {
+    // A low floor impact and the crowd response, using the existing noise buffer.
+    noise(260, 0.185, 0.39, 0.42, 0, 1.8);
+    noise(1220, 0.28, 0.17, 1.54, 0.075, 0.65);
+    noise(1950, 0.46, 0.098, 0.91, 0.17, 0.86);
+    return;
+  }
   if (kind === "floor") {
     noise(390, 0.21, 0.34, 0.38, 0, 2);
     noise(1600, 0.075, 0.3, 0.3);
@@ -1692,9 +1699,32 @@ function bang(kind, s) {
   };
   if (big && !focus) freeze = 0.013;
 }
+const projected = V();
 function screen(v) {
-  let q = v.clone().project(cam);
+  const q = projected.copy(v).project(cam);
   return [(1 + q.x) * innerWidth * 0.5, (1 - q.y) * innerHeight * 0.5];
+}
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const trailPoint = V();
+// A single filled path for the spray off the floor. No particles or timers.
+function floorSpray(c, x, y, scale, u) {
+  const fade = 1 - u;
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  c.globalAlpha = fade * fade;
+  c.fillStyle = "#fff8bf";
+  c.beginPath();
+  for (let i = -4; i <= 4; i++) {
+    const dx = i * 12,
+      dy = -11 - (4 - Math.abs(i)) * 6 - (i % 2 ? 13 : 0);
+    const len = (i % 2 ? 0.84 : 1.18) + u;
+    c.moveTo(dx * u * 0.85 - 2, dy * u);
+    c.lineTo(dx * len, dy * len);
+    c.lineTo(dx * u * 0.85 + 2, dy * u);
+  }
+  c.fill();
+  c.restore();
 }
 function effects() {
   const c = ctx,
@@ -1707,18 +1737,60 @@ function effects() {
   if (flight && phase !== "point") {
     let last = [bx, by];
     c.lineCap = "round";
-    let f = flight,
-      vec = V();
+    // Preserve the arc through the receiver's missed contact instead of
+    // starting a second trail just above the floor.
+    const line = flight.through,
+      vec = trailPoint;
+    const f = line ? line.original : flight;
+    const elapsed = line && phase === "fall" ? f.d + flight.t : flight.t;
+    const clear = line && elapsed >= line.crossAt && !reducedMotion.matches;
+    if (clear) {
+      // Two tapered strokes along the outgoing direction, behind the ball.
+      const a = Math.max(0, (elapsed - 0.144) / f.d);
+      vec.lerpVectors(f.from, f.to, a);
+      vec.y += 4.905 * f.d * f.d * a * (1 - a) * f.gravity;
+      const [x0, y0] = screen(vec);
+      const dx = bx - x0,
+        dy = by - y0;
+      const inv = scale / Math.max(1, Math.hypot(dx, dy));
+      c.fillStyle = "#ffd45d";
+      c.globalAlpha = 0.88;
+      c.beginPath();
+      for (let side = -1; side <= 1; side += 2) {
+        const nx = -side * dy * inv,
+          ny = side * dx * inv;
+        c.moveTo(bx - 0.12 * dx + 4 * nx, by - 0.12 * dy + 4 * ny);
+        c.lineTo(bx - 0.28 * dx + 9 * nx, by - 0.28 * dy + 9 * ny);
+        c.lineTo(x0 + 15 * nx, y0 + 15 * ny);
+      }
+      c.fill();
+    }
     for (let i = 1; i <= 13; i++) {
-      let t = (f.t - i * 0.009) / f.d;
+      let t = (elapsed - i * (clear ? 0.012 : 0.009)) / f.d;
       if (t < 0) break;
       vec.lerpVectors(f.from, f.to, t);
       vec.y += 4.905 * f.d * f.d * t * (1 - t) * f.gravity;
       let next = screen(vec);
+      // Start behind the ball so its panels stay readable against the streak.
+      if (
+        clear &&
+        (bx - last[0]) ** 2 + (by - last[1]) ** 2 < (12 * scale) ** 2
+      ) {
+        last = next;
+        continue;
+      }
       c.globalAlpha =
-        (burst?.clean && clock - burst.t < 0.22 ? 0.77 : 0.48) * (1 - i / 14);
-      c.strokeStyle =
-        phase === "dig" ? (owner < 0 ? "#66faff" : "#ffb241") : "#fffbea";
+        (clear ? 0.93 : burst?.clean && clock - burst.t < 0.22 ? 0.77 : 0.48) *
+        (1 - i / 14);
+      c.strokeStyle = clear
+        ? i < 4
+          ? "#fffde0"
+          : "#ffbd2c"
+        : phase === "dig"
+          ? owner < 0
+            ? "#66faff"
+            : "#ffb241"
+          : "#fffbea";
       c.lineWidth = Math.max(1, scale * (14 - i));
       c.beginPath();
       c.moveTo(...last);
@@ -1810,6 +1882,7 @@ function effects() {
     c.ellipse(x, y, (12 + u * 84) * scale, (6 + u * 36) * scale, 0, 0, 2 * pi);
     c.stroke();
     c.restore();
+    if (burst.lane && !reducedMotion.matches) floorSpray(c, x, y, scale, u);
     return;
   }
   let t = (clock - burst.t) / (burst.big ? 0.29 : 0.18);
@@ -1840,16 +1913,16 @@ function effects() {
   }
   if (burst.big && !focus) {
     c.globalAlpha = 0.35 * (1 - t);
+    c.fillStyle = "#fff";
+    c.beginPath();
     for (let i = 0; i < 46; i++) {
       c.rotate((2 * pi) / 46);
       let d = (0.4 + 0.15 * Math.cos(i * 43) + t * 0.13) * w;
-      c.fillStyle = "#fff";
-      c.beginPath();
       c.moveTo(d, 0);
       c.lineTo(w * 1.3, -6);
       c.lineTo(w * 1.3, 6);
-      c.fill();
     }
+    c.fill();
   }
   c.restore();
 }
@@ -1991,7 +2064,7 @@ function runStep(p, dt) {
     p.vz = (p.z - z0) / dt;
     const speed = Math.hypot(p.vx, p.vz);
     p.spd = mix(p.spd, cl(speed / 6.9, 0, 1), dt * 18);
-    p.step += dt * Math.min(22, speed * 3.62);
+    advanceStride(p, speed, dt);
     p.yaw =
       mix(
         plan.yaw,
@@ -2716,31 +2789,56 @@ function beginCover(rebound) {
   say("カバー！", dt * 0.78);
 }
 
-function legsPose(p, y, up, bend, wide) {
+// A full cycle is two steps. Short adjustment steps stay quick as the
+// athlete slows down. The stance travels exactly speed * contact time.
+function cadence(speed) {
+  return Math.min(3.55, 1.12 + speed * 0.32);
+}
+function advanceStride(p, speed, dt) {
+  p.step += 2 * pi * cadence(speed) * Math.min(1, speed / 0.65) * dt;
+}
+// Scratch space for sequential two-bone solves. Nothing is retained by a rig.
+const downLeg = V(0, -1, 0),
+  kneeDir = V(),
+  shinDir = V(),
+  shinQ = new T.Quaternion(),
+  soleQ = new T.Quaternion(),
+  soleAngle = new T.Euler();
+function legsPose(p, y, up, wide, sideStep) {
   const yaw = p.r.rotation.y,
     C = Math.cos(yaw),
     S = Math.sin(yaw),
-    v = p.spd,
-    walk = cl(v * 1.6, 0, 1),
     r = p.r;
   const gx = p.gaitX ?? 0,
     gz = p.gaitZ ?? 0;
-  const inv = 1 / Math.max(1.25, Math.hypot(gx, gz));
-  const vx = (C * gx - S * gz) * inv,
-    vz = (S * gx + C * gz) * inv;
+  const speed = Math.sqrt(gx * gx + gz * gz);
+  const walk = smooth(0.06, 1.82, speed);
+  // A shuffle stays wide and low. Shorten support to prevent feet crossing.
+  const support = 0.47 - 0.105 * smooth(1, 6.5, speed) - 0.075 * sideStep;
+  const planted = support / cadence(speed);
+  const vx = cl(((C * gx - S * gz) * planted) / r.scale.x, -0.54, 0.54),
+    vz = cl(((S * gx + C * gz) * planted) / r.scale.z, -0.74, 0.74);
+  const spread = mix(wide, 0.085 + 0.184 * sideStep, walk);
+  const height =
+    (0.082 + 0.115 * cl(speed / 6.7, 0, 1)) * (1 - 0.42 * sideStep) * walk;
+  const stagger =
+    (0.136 + 0.05 * Math.sin(p.n * 8)) * (1 - walk) + 0.057 * sideStep;
   for (let { u, thigh, shin, foot } of p.legs) {
-    let a = p.step + (u > 0 ? pi : 0),
-      phase = (((a / (pi * 2)) % 1) + 1) % 1;
-    let support = 0.41,
-      sw = cl((phase - support) / (1 - support), 0, 1),
-      lift = Math.sin(sw * pi) ** 2 * walk * 0.182;
-    let stride =
-      walk *
-      (phase < support ? 0.5 - phase / support : sw * sw * (3 - 2 * sw) - 0.5) *
-      0.69;
-    let dx = u * (wide * (1 - walk * 0.64)) + stride * vx,
-      dz = u * (0.136 + 0.05 * Math.sin(p.n * 8)) * (1 - walk) + stride * vz;
-    let dy = 0.064 - y + 0.016 + lift;
+    const cycle = p.step / (2 * pi) + (u > 0 ? 0.5 : 0),
+      phase = cycle - Math.floor(cycle),
+      sw = cl((phase - support) / (1 - support), 0, 1);
+    // Ease the heel up just after toe-off and unfold the shin before landing.
+    const arc = sw * (1 - sw);
+    const lift = 16 * arc * arc * height * (1.23 - 0.46 * sw);
+    const stride =
+      phase < support
+        ? 0.5 - phase / support
+        : sw * sw * (3 - 2 * sw) -
+          0.5 -
+          ((1 - support) / support) * arc * (1 - 2 * sw) * (1 - 3.6 * arc);
+    let dx = u * spread + stride * vx,
+      dz = u * stagger + stride * vz;
+    let dy = 0.08 - y + lift;
     // Keep the trailing foot planted as the hips move into a lunge.
     if (p.contact?.kind === "dig") {
       const leanX = r.position.x - p.x,
@@ -2763,7 +2861,7 @@ function legsPose(p, y, up, bend, wide) {
     let ux = dx / len,
       uy = dy / len,
       uz = dz / len;
-    let ax = Math.sin(0.37 * u),
+    let ax = u * (0.362 + 0.21 * sideStep),
       az = -0.94,
       proj = ax * ux + az * uz;
     let px = ax - proj * ux,
@@ -2771,22 +2869,26 @@ function legsPose(p, y, up, bend, wide) {
       pz = az - proj * uz;
     let h = (d * d + 0.436 ** 2 - 0.413 ** 2) / (2 * d),
       w = Math.sqrt(Math.max(0, 0.436 ** 2 - h * h)) / Math.hypot(px, py, pz);
-    let knee = V(h * ux + w * px, h * uy + w * py, h * uz + w * pz);
-    let down = V(0, -1, 0),
-      q = new T.Quaternion().setFromUnitVectors(
-        down,
-        V(ux * d, uy * d, uz * d)
-          .sub(knee)
-          .normalize(),
-      );
-    thigh.quaternion.setFromUnitVectors(down, knee.normalize());
+    const knee = kneeDir.set(h * ux + w * px, h * uy + w * py, h * uz + w * pz);
+    const q = shinQ.setFromUnitVectors(
+      downLeg,
+      shinDir
+        .set(ux * d, uy * d, uz * d)
+        .sub(knee)
+        .normalize(),
+    );
+    thigh.quaternion.setFromUnitVectors(downLeg, knee.normalize());
     shin.quaternion.copy(thigh.quaternion).invert().multiply(q);
     foot.quaternion
       .copy(q)
       .invert()
       .multiply(
-        new T.Quaternion().setFromEuler(
-          new T.Euler(-lift * 2.1 - 0.81 * k, -u * 0.165, 0),
+        soleQ.setFromEuler(
+          soleAngle.set(
+            lift * (3.75 * sw - 3.55) - 0.81 * k,
+            -u * (0.165 + 0.1 * sideStep),
+            0,
+          ),
         ),
       );
   }
@@ -2795,6 +2897,21 @@ function pose(p) {
   let { s, r, arms, body, head, height, age: a, anim: m } = p,
     walk = cl(p.spd, 0, 1),
     up = p.jump;
+  // Resolve velocity in the athlete's frame, including a retreat facing the net.
+  const yaw = (s === 1 ? 0 : pi) + p.yaw;
+  r.rotation.y = yaw;
+  const gx = p.gaitX || 0,
+    gz = p.gaitZ || 0;
+  const along = -(gx * Math.sin(yaw) + gz * Math.cos(yaw)),
+    sideStep = smooth(
+      0.6,
+      3.4,
+      Math.abs(gx * Math.cos(yaw) - gz * Math.sin(yaw)) -
+        0.48 * Math.abs(along),
+    ),
+    forward = cl(along / 1.7, -1, 1),
+    pumpPhase = Math.cos(p.step - 0.14) * forward,
+    loadPhase = Math.cos(2 * p.step - 2.48);
   const ease = (x) => {
       let t = cl(x, 0, 1);
       return t * t * (3 - 2 * t);
@@ -2850,10 +2967,11 @@ function pose(p) {
     0.16 * block +
     0.14 * ready +
     (0.46 - thrust * (p.tip ? 0.39 : 0.78)) * hit +
-    0.07 * walk * Math.sin(p.step * 2);
+    0.034 * walk * loadPhase +
+    0.12 * walk * (1 - forward);
   body.rotation.y =
     hit * mix(-0.83, 0.74, thrust) +
-    0.2 * Math.sin(p.step) * walk +
+    0.175 * pumpPhase * walk +
     p.s * 0.115 * (1 - hit);
   body.rotation.z =
     cl(-(p.gaitX || 0) * 0.027 * s + p.sway, -0.285, 0.285) + hit * 0.1;
@@ -2863,12 +2981,20 @@ function pose(p) {
     cl((ball.position.y - 1.5) * 0.13, -0.1, 0.31);
   head.rotation.y =
     -body.rotation.y * 0.62 + cl(p.turnSpeed * 0.046, -0.27, 0.27);
-  r.rotation.y = (s === 1 ? 0 : pi) + p.yaw;
   let y =
     0.083 +
     0.84 * Math.cos(bend) * Math.cos(wide) -
-    0.032 * walk * Math.cos(2 * p.step) -
-    0.1 * walk;
+    0.024 * walk * loadPhase -
+    0.046 * walk;
+  const running = walk * (1 - Math.max(dig, set, block, hit, ready, loading));
+  y = mix(
+    y,
+    0.757 -
+      0.081 * sideStep -
+      0.051 * p.brake -
+      (0.036 - 0.017 * sideStep) * loadPhase,
+    running,
+  );
   y = mix(y, 0.908, ease(up * 1.9));
   const t = p.run?.time ?? 9;
   const w = p.run
@@ -2877,6 +3003,7 @@ function pose(p) {
         Math.max(-0.73, -p.run.approachTime + 0.13),
         t,
       ) *
+      smooth(-1.04, -0.754, t) *
       (1 - smooth(0.561, 0.734, t))
     : 0;
   if (w) {
@@ -3019,19 +3146,30 @@ function pose(p) {
     r.position.z += dz * span * reach;
   }
   p.shade.position.set(r.position.x, 0.018, r.position.z);
-  legsPose(p, y, up, bend, wide);
+  legsPose(p, y, up, wide, sideStep);
   if (w && (p.run.automatic || p.run.plant)) {
     const weight = p.run.automatic ? w : w * smooth(-0.4, -0.31, t);
     attackLegs(p, t, y, weight);
   }
+  const drive = walk * (1 - (action?.weight || 0));
   for (let { u, arm, fore } of arms) {
-    const drive = walk * (1 - (action?.weight || 0));
+    // Opposite arm leads the advancing knee. Open the arms for balance
+    // on a lateral chase instead of pumping both shoulders straight ahead.
+    const stride = u * pumpPhase * drive;
     let ax =
-        -0.11 + 0.14 * u + 0.42 * crouch + u * Math.sin(p.step) * drive * 0.79,
-      az = u * (0.22 + 0.28 * crouch),
-      el = 0.64 + 0.23 * u + 0.48 * drive;
+        -0.11 +
+        0.14 * u * (1 - drive) +
+        0.42 * crouch +
+        stride * 0.88 +
+        0.17 * sideStep,
+      az = u * (0.22 + 0.28 * crouch + sideStep * 0.27) + 0.35 * p.sway,
+      el =
+        0.64 +
+        0.23 * u * (1 - drive) +
+        0.65 * drive +
+        0.28 * stride -
+        0.29 * sideStep;
     if (prep + open + help > 0.001) {
-      const stride = u * Math.sin(p.step) * drive;
       ax +=
         prep * (0.36 + 0.11 * u + 0.26 * stride - ax) +
         open * (-0.63 + 0.38 * stride + 0.14 * wing * u - ax) +
@@ -4628,6 +4766,7 @@ function strike(s, q, soft, a, timing = 0) {
     edge = true;
     blocked = false;
   }
+  let slowed = false;
   if (
     !soft &&
     has(blocker, 10) &&
@@ -4639,6 +4778,7 @@ function strike(s, q, soft, a, timing = 0) {
   ) {
     blocked = false;
     t *= 1.65;
+    slowed = true;
     edge = false;
     proc(blocker);
   }
@@ -4673,6 +4813,29 @@ function strike(s, q, soft, a, timing = 0) {
     return;
   }
   sendPath(path, t);
+  // Award a lane finish only when an actual jumping block was beaten.
+  // A ball off a blocker, tape, out, tip, or uncontested swing never qualifies.
+  if (
+    !cpu &&
+    !focus &&
+    !soft &&
+    !edge &&
+    !slowed &&
+    !path.clipTape &&
+    lane !== 3 &&
+    height > 0.48 &&
+    swing > 0.27 &&
+    cover > reach + 0.035 &&
+    phase === "dig" &&
+    flight.kind === "spike"
+  ) {
+    const { from, to, d, gravity } = flight;
+    flight.through = {
+      lane,
+      original: { from, to, d, gravity },
+      crossAt: (d * path.f) / path.u,
+    };
+  }
   impact = soft ? 0.055 : 0.15;
 }
 function touched() {
@@ -4744,8 +4907,14 @@ function touched() {
   }
   if (phase === "fall") {
     if (reason === "スパイク決定" && !focus) {
+      const lane = flight.through?.lane || 0;
       sound("floor");
+      if (lane) sound("winner");
+      const dir = Math.max(0.001, dist(b, flight.from.x, flight.from.z));
       burst = {
+        lane,
+        dx: (b.x - flight.from.x) / dir,
+        dz: (b.z - flight.from.z) / dir,
         pos: b.clone(),
         t: clock,
         c: "#ffe479",
@@ -4753,7 +4922,12 @@ function touched() {
         ground: true,
       };
     }
-    point(-s, reason || "ポイント！");
+    point(
+      -s,
+      burst?.ground && burst.lane
+        ? labels[burst.lane] + "決定！"
+        : reason || "ポイント！",
+    );
     return;
   }
   if (phase === "hit" && !human && miss <= 1.1) {
@@ -4937,9 +5111,11 @@ function touched() {
       say(!cmd ? "タイミングが遅い" : "ボールに届かない", 0.42);
     if (phase === "dig" && flight.path) {
       const { x, z, arc, u } = flight.path,
+        through = flight.through,
         d = (dur * (1 - u)) / u;
       phase = "fall";
       aerial(x, 0.14, z, d);
+      if (through) flight.through = through;
       flight.gravity = (arc * (1 - u) ** 2) / (4.905 * d * d);
       return;
     }
@@ -5590,7 +5766,7 @@ function step(dt) {
     p.z = p.s * cl((p.z + p.vz * dt) * p.s, 0.585, 9.54);
     let v = Math.hypot(p.vx, p.vz);
     p.spd = mix(p.spd, v / 6.9, dt * 19);
-    p.step += Math.min(22, v * 3.68) * dt;
+    advanceStride(p, v, dt);
     let turn = cl((p.x - b.x) * p.s * 0.125 - p.vx * p.s * 0.13, -1.17, 1.17);
     if ((p === actor && phase === "hit") || (p === guard && phase === "hit"))
       turn *= 0.24;
@@ -5685,7 +5861,22 @@ function step(dt) {
   }
   if (phase === "point") {
     wait -= dt;
-    b.y = Math.max(0.15, b.y - dt * 5);
+    // Visual follow-through only: the point is already awarded, with the
+    // same reset time on both clients. Two diminishing ballistic bounces.
+    if (burst?.ground) {
+      const age = clock - burst.t,
+        t = Math.min(age, 0.94);
+      const first = burst.lane ? 0.64 : 0.51;
+      const u = t < first ? t : t - first;
+      const span = t < first ? first : first * 0.45;
+      const travel = (burst.lane ? 1.75 : 1.23) * (1 - Math.exp(-2.15 * t));
+      b.set(
+        burst.pos.x + burst.dx * travel,
+        RADIUS + 4.905 * u * Math.max(0, span - u),
+        burst.pos.z + burst.dz * travel,
+      );
+      if (age < 0.94) ball.rotation.x += dt * 8 * owner;
+    } else b.y = Math.max(0.15, b.y - dt * 5);
     if (wait <= 0) {
       if (servingDrill()) {
         const lock = aimed;
@@ -7030,6 +7221,9 @@ function render() {
   uiActions(ready, bat);
   thumbUI(ready, can, bat, blocking);
   gestureHud(ready, can, bat, blocking);
+  const laneWinner = !focus && phase === "point" && burst?.ground && burst.lane;
+  $("flash").classList.toggle("finish", !!laneWinner);
+  if (laneWinner && !training) text("sub", "ブロックをかわした！");
   writingHud = false;
   for (const id of hudLabels) {
     if (stagedLabels[id] !== undefined) text(id, stagedLabels[id]);
@@ -7915,7 +8109,7 @@ function openRoom(id, resume = false) {
       location.host +
       "/live/" +
       id +
-      "?v=10";
+      "?v=11";
     conn = resume
       ? new WebSocket(address, ["court-v5", "seat." + seat])
       : new WebSocket(address);
