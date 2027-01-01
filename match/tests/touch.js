@@ -1043,3 +1043,69 @@ window.finishLab = () => {
   }
   return "line, cross, dig, no block, stuff, tip, out, next serve";
 };
+
+// Compare samples 30 ms apart, including the switch from hold to toss.
+window.rallyLab = () => {
+  $("lobby").hidden = true;
+  four = true;
+  inDraft = stop = paused = online = training = duo = focus = high = false;
+  server = me = 1;
+  const check = (ok, msg) => { if (!ok) throw Error(msg); };
+  const position = (p, part) => {
+    pose(p);
+    protectNet(p);
+    p.r.updateMatrixWorld(true);
+    return V().setFromMatrixPosition(part.matrixWorld);
+  };
+  setup();
+  const p = actor;
+  let prior = position(p, p.head), head = 0, wrist = 0;
+  serve();
+  for (let i = 0; i < 9; i++) {
+    for (let j = 0; j < 3; j++) step(0.01);
+    const now = position(p, p.head);
+    head = Math.max(head, prior.distanceTo(now));
+    prior = now;
+  }
+  check(head < 0.25, "toss discontinuity");
+  setup();
+  const g = at(1, 1);
+  g.x = 0;
+  g.z = 0.65;
+  cue(g, "block", 0.6, V(0, 2.94, 0));
+  prior = null;
+  for (let i = 0; i < 23; i++) {
+    clock += 0.03;
+    if (i === 12) Object.assign(g.contact, { active: true, command: clock });
+    contactClock(g, 0.03);
+    const now = position(g, g.arms[0].hand);
+    if (prior) wrist = Math.max(wrist, prior.distanceTo(now));
+    prior = now;
+  }
+  check(wrist < 0.42, "block wrist discontinuity");
+  for (const sign of [-1, 1]) {
+    cue(g, "dig", 0.12, V(sign * 0.72, 0.84, 0));
+    g.dive = 1;
+    contactClock(g, 0.01);
+    check(g.contact.reachSide === sign, "wrong emergency hand");
+    clock += 0.12;
+    contactClock(g, 0.01);
+    check(Number.isFinite(position(g, g.arms[0].hand).y), "invalid hand");
+  }
+  clearReads();
+  setup();
+  const save = Math.random;
+  try {
+    Math.random = () => 0.05;
+    Object.assign(memory[-1], { soft: 3, cross: true, x: 3 });
+    ball.position.set(0.5, 2.1, 1.3);
+    lift(1, at(1, 1), 1, -0.82, false);
+    const short = side(-1).find(o => o.role === "short");
+    check(short && short.tx * flight.to.x < 0 && Math.abs(short.tz) < 3.5, "short read");
+    clearReads();
+    check(!memory[-1].soft && !memory[1].bias, "stale reads");
+  } finally {
+    Math.random = save;
+  }
+  return { head, wrist };
+};

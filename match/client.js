@@ -2236,6 +2236,9 @@ function swingArms(p, t, weight) {
   for (let { arm, fore, hand, u } of p.arms) {
     const R = u > 0;
     let [x, y, z, curl] = track(t, R ? rightKeys : leftKeys);
+    const wind = smooth(-0.63, -0.27, t) * (1 - smooth(-0.22, -0.075, t));
+    z += wind * (R ? 0.13 * dial(p, 0) : -0.095 * dial(p, 5));
+    y += wind * 0.086 * dial(p, 3);
     let target = V(x, y, z);
     if (R) {
       let blend =
@@ -2303,17 +2306,21 @@ function cue(p, kind, seconds, location) {
 function touchPose(p) {
   const c = p.contact;
   if (!c || p.run) return null;
-  const t = clock - c.at;
+  let t = clock - c.at;
+  // Stay in a loaded stance until the jump, even on a late block.
+  const manualBlock = c.kind === "block" && humanSide(p.s);
+  const release = manualBlock && !c.active ? 1 - smooth(-0.065, 0.14, t) : 1;
+  if (manualBlock && t > -0.422) {
+    const rise = c.active
+      ? smooth(c.command, c.command + cl(c.at - c.command + 0.025, 0.145, 0.238), clock)
+      : 0;
+    t = mix(-0.422, t, rise);
+  }
   const dig = c.kind === "dig",
     set = c.kind === "set",
     block = c.kind === "block";
   const weight =
-    (block && humanSide(p.s)
-      ? Math.max(
-          1 - smooth(-0.401, -0.23, t),
-          c.active ? smooth(c.command, c.command + 0.127, clock) : 0,
-        )
-      : 1) *
+    release *
     smooth(
       dig ? -0.405 : set ? -0.545 : -0.67,
       dig ? -0.18 : set ? -0.205 : -0.41,
@@ -2325,9 +2332,9 @@ function touchPose(p) {
         block ? 0.758 : dig ? 0.62 : 0.53,
         t,
       ));
-  if (block && !c.active && humanSide(p.s) && t > -0.23) return null;
   if (!weight) return null;
-  const low = p.dive * smooth(-0.21, -0.013, t) * (1 - smooth(0.13, 0.46, t)),
+  const low = dig ? (c.sink || 0) * smooth(-0.29, -0.01, t) *
+      (1 - smooth(0.10, 0.52, t)) : 0,
     y = cl(c.side, -1, 1);
   let post = dig
     ? track(t, [
@@ -2470,6 +2477,13 @@ function contactArms(p, k) {
         position,
         smooth(-0.145, -0.021, t) * (1 - smooth(0.015, 0.161, t)),
       );
+      if (c.reachSide) {
+        const stretch = smooth(c.stretchAt, c.stretchAt + 0.095, clock) * (1 - smooth(0.08, 0.38, t));
+        if (c.reachSide === u) {
+          wrist.x += u * stretch * 0.12;
+          wrist.z -= stretch * 0.06;
+        } else wrist.lerp(V(u * 0.43, -0.09, -0.22), stretch);
+      }
       const aim = V(-u * 0.055, 0.036 + high * 0.5, -0.234);
       pointArm(limb, p, wrist, V(u * 0.375, -1, 0.047), aim, weight, 0);
     } else if (c.kind === "set") {
@@ -2542,13 +2556,22 @@ function contactArms(p, k) {
     }
   }
 }
-function contactClock(p) {
+function contactClock(p, stepSeconds) {
   const c = p.contact;
   if (!c) return;
   const t = clock - c.at;
   if (t > 0.78) {
     p.contact = null;
     return;
+  }
+  if (c.kind === "dig") {
+    const gap = (c.spot.x - p.x) * p.s;
+    c.sink = mix(c.sink || 0, p.dive, Math.min(1, stepSeconds * 23));
+    // Commit the reaching arm near contact. Keep it stable during recovery.
+    if (t < 0 && !c.reachSide && t > -0.125 && p.dive && Math.abs(gap) > 0.47) {
+      c.reachSide = Math.sign(gap);
+      c.stretchAt = clock;
+    }
   }
   if (c.kind === "block") {
     const jumped = c.active || !humanSide(p.s);
@@ -2715,7 +2738,7 @@ function deflect(s, bx, bz, power, cover, reach, blocker) {
   const steep =
     (ratio < 0.24 && power < 0.78) ||
     (ratio < 0.2 && combo >= 3 && power < 0.93) ||
-    (humanSide(-s) && defense?.q > 0.86 && ratio < 0.47);
+    (humanSide(-s) && defense?.q > 0.86 && ratio < 0.33);
   const line = cl(
     bx - sign * (0.76 + 0.06 * Math.min(4, combo)) + angle * 0.91,
     -4.14,
@@ -2725,7 +2748,7 @@ function deflect(s, bx, bz, power, cover, reach, blocker) {
     (steep
       ? 0.96
       : 2.15 + 0.81 * ratio + 0.31 * Math.abs(Math.sin(combo * 1.8))) * s;
-  const dt = steep ? 0.234 : 0.475 + 0.118 * ratio + 0.086 * power;
+  const dt = steep ? 0.234 : 0.493 + 0.17 * ratio + 0.086 * power;
   memory[-s].soft = 0;
   phase = "rebound";
   aerial(bx, 2.94, 0, 0.128);
@@ -2924,7 +2947,8 @@ function pose(p) {
       m === "block"
         ? ease((a + 0.368) / 0.246) * (1 - ease((a - 0.115) / 0.34))
         : 0,
-    ready = m === "hold" ? 1 : 0;
+    ready = m === "hold" ? 1 :
+      m === "hit" && phase === "throw" && p === actor ? 1 - smooth(-0.51, -0.29, a) : 0;
   if (p.contact) {
     dig = 0;
     set = 0;
@@ -2934,6 +2958,7 @@ function pose(p) {
     m === "hit" || (m === "block" && !p.contact)
       ? ease(1 - Math.abs(Math.abs(a) - 0.41) / 0.18)
       : 0;
+  loading *= 1 - ready;
   let dive = dig * p.dive,
     alert = p.alert ?? 0,
     relax = phase === "point" ? ease((1.85 - wait) * 3) : 0;
@@ -3008,6 +3033,11 @@ function pose(p) {
     : 0;
   if (w) {
     let [hips, pitch, turn, lean] = track(t, trunk);
+    const coil = smooth(-0.85, -0.48, t) * (1 - smooth(-0.32, -0.07, t));
+    const style = cl(dial(p, 0) - 0.6 * dial(p, 5), -1, 1) * coil;
+    hips -= 0.048 * style;
+    pitch -= 0.16 * style;
+    turn -= 0.23 * style;
     // Show the outside shoulder and gather for the CPU's committed shot.
     if (
       !humanSide(s) &&
@@ -3021,9 +3051,9 @@ function pose(p) {
         wall.attack === 3
           ? 0
           : (wall.attack === 1 ? 1 : -1) * Math.sign(flight.to.x || s) * s;
-      turn -= angle * 0.38 * read;
-      lean -= angle * 0.115 * read;
-      if (cpuSoft) pitch += 0.114 * read;
+      turn -= angle * 0.54 * read;
+      lean -= angle * 0.154 * read;
+      if (cpuSoft) pitch += 0.19 * read;
     }
     if (p.tip) {
       let k = smooth(-0.04, 0.078, t) * (1 - smooth(0.093, 0.344, t));
@@ -3137,10 +3167,10 @@ function pose(p) {
     const dx = spot.x - p.x,
       dz = spot.z + 0.827 * s - p.z;
     const reach =
-      smooth(-0.235, -0.013, t) * (1 - smooth(0.043, p.dive ? 0.41 : 0.33, t));
+      smooth(-0.275, -0.013, t) * (1 - smooth(0.043, 0.33 + 0.14 * action.low, t));
     const span = Math.min(
       1,
-      (p.dive ? 0.56 : 0.38) / Math.max(0.01, Math.hypot(dx, dz)),
+      (0.38 + 0.23 * action.low) / Math.max(0.01, Math.hypot(dx, dz)),
     );
     r.position.x += dx * span * reach;
     r.position.z += dz * span * reach;
@@ -3207,9 +3237,11 @@ function pose(p) {
       el = mix(el, m === "block" ? 1.58 : 0.16, loading);
     }
     if (ready) {
-      ax = u === -1 ? 1.05 : 0.075;
-      el = u === -1 ? 0.62 : 0.55;
-      az = -u * 0.13;
+      const toss = ready * (1 - ready) * 4;
+      ax = mix(ax, u === -1 ? 1.05 : 0.075, ready);
+      if (u === -1) ax += toss * 1.31;
+      el = mix(el, u === -1 ? 0.62 : 0.55, ready);
+      az = mix(az, -u * 0.13, ready);
     }
     if (react) {
       const raised = won && (variant === 0 || u === (variant === 1 ? 1 : -1));
@@ -3465,7 +3497,7 @@ function triCover(s, hitter, passer, hitX) {
         );
     return;
   }
-  route(passer, "cover", a * 0.78 - 0.51 * sign, 2.83);
+  route(passer, "cover", a * 0.78 - 0.51 * sign, 2.43);
   const other = side(s).find((p) => p !== passer && p !== hitter);
   route(other, "deep", -0.9 * sign + 0.22 * a, 5.34);
   for (const f of side(s))
@@ -3771,6 +3803,7 @@ function incoming(s, x, z, d, strength, kind = "serve") {
     actor.tz += 0.128 * s;
   }
   if (kind !== "serve") {
+    if (soft) read.cross = attacker.x * x < 0;
     read.soft = soft ? Math.min(3, read.soft + 1) : 0;
     read.hard = soft ? 0 : Math.abs(read.x - x) < 0.8 ? read.hard + 1 : 1;
     read.x = x;
@@ -4064,8 +4097,16 @@ function chooseWall(i, s) {
   const backs = side(s).filter((p) => p !== guard && p !== second);
   const nearest = (x, z) =>
     backs.sort((p, q) => dist(p, x, z * s) - dist(q, x, z * s)).shift();
-  const coverer = nearest(open.x, Math.abs(open.z));
   const reads = memory[s];
+  // Read the past landing lane, never the current swipe. Stepping in leaves depth open.
+  const shift = !humanSide(s) && !training && fourGame() && backs.length >= 3 &&
+    reads.soft > 0 && Math.random() < 0.16 + 0.125 * level + 0.105 * reads.soft;
+  if (shift) {
+    const x = Math.sign(flight.to.x || 1) * (reads.cross ? -1 : 1) *
+      Math.min(3.15, Math.abs(reads.x)) * (reads.soft >= 2 ? 0.96 : 0.71);
+    take(nearest(x, 3.36), "short", x, reads.soft >= 2 ? 3.11 : 3.76);
+  }
+  const coverer = nearest(open.x, Math.abs(open.z));
   const advance =
     humanSide(s) || (reads.hard && Math.abs(reads.x - open.x) < 1);
   take(
@@ -4075,9 +4116,9 @@ function chooseWall(i, s) {
     advance ? Math.abs(open.z) - 0.13 : 6.15,
   );
   let deep = null;
-  if (backs.length > 1) {
+  if (backs.length > 1 || (shift && backs.length)) {
     deep = nearest(0, 7.55);
-    take(deep, "deep", -0.14 * open.x, 7.48);
+    take(deep, "deep", -0.14 * open.x, shift ? 6.86 : 7.48);
   }
   if (backs.length)
     take(nearest(flight.to.x, 3.25), "short", flight.to.x * 0.67, 3.16);
@@ -4096,12 +4137,13 @@ function planWall(s) {
   if (blockLab()) cpuSoft = false;
   if (!humanSide(s) && !focus && !training) {
     // Commit before the defender makes a choice. Do not read the current input.
-    const previous = lastWall[-s],
-      line = previous && Math.random() < 0.69 ? 3 - previous : lane;
+    const habit = memory[-s].bias || 0;
+    const tendency = 0.5 + 0.11 * dial(actor, 0) - 0.08 * dial(actor, 5);
+    const line = Math.random() < tendency - 0.31 * habit ? 1 : 2;
     const deep = side(-s).filter((a) => a !== guard && a !== second);
     const nearNet = deep.some((a) => Math.abs(a.z) < 3.6);
     cpuSoft = Math.random() < (memory[-s].soft ? 0.055 : nearNet ? 0.09 : 0.24);
-    wall.attack = Math.random() < 0.17 ? 3 : line;
+    wall.attack = Math.random() < 0.12 + 0.21 * (1 - quality) ? 3 : line;
     wall.cut = !cpuSoft && Math.random() < 0.42;
     wall.drive =
       !cpuSoft && quality > 0.59 && Math.random() < 0.15 + level * 0.265;
@@ -4663,7 +4705,12 @@ function strike(s, q, soft, a, timing = 0) {
     sendPath(path, t);
     return;
   }
-  if (cpu && !training && !focus) lastWall[-s] = wall?.choice || 0;
+  if (cpu && !training && !focus) {
+    lastWall[-s] = wall?.choice || 0;
+    const bias = lastWall[-s] === 1 ? 1 : lastWall[-s] === 2 ? -1 : 0;
+    const read = memory[-s];
+    read.bias = mix(read.bias || 0, bias, 0.34);
+  }
   let blocker = guard,
     cover = Math.abs(guard.x - bx);
   if (second && Math.abs(second.x - bx) < cover) {
@@ -5043,7 +5090,8 @@ function touched() {
   }
   // Only register a contact when the player has brought their platform under the ball.
   if (phase === "dig") {
-    const limit = (p.dive || cmd?.soft ? 0.67 : 0.51) + 0.055 * dial(p, 2);
+    const stretch = p.contact?.reachSide && p.dive && !cut;
+    const limit = (stretch ? 0.82 : p.dive || cmd?.soft ? 0.67 : 0.51) + 0.055 * dial(p, 2);
     if (dist(p, p.tx, p.tz) > limit) miss = reach + 1;
   }
   if (
@@ -5125,7 +5173,7 @@ function touched() {
     aerial(b.x, 0.14, b.z + vz * d, d);
     return;
   }
-  if (covering && !fail) say("カバー成功", 0.44);
+  if (covering && !fail) say(flight.help ? "カバー成功" : "カバー成功　反撃！", 0.55);
   if (human && !covering) {
     q = cl(
       q -
@@ -5138,6 +5186,11 @@ function touched() {
   }
   if (phase === "dig" && has(p, 16) && flight.kind === "spike")
     q = Math.max(0.96, q);
+  if (phase === "dig" && p.dive && p.contact?.reachSide &&
+      dist(p, p.tx, p.tz) > 0.57) {
+    q = Math.min(0.49, q);
+    say("片手でつないだ！", 0.58);
+  }
   if (phase !== "hit") bang("pass", s);
   animate(p, phase);
   if (phase === "dig") {
@@ -5852,7 +5905,7 @@ function step(dt) {
       : p.anim === "hit" || p.anim === "block"
         ? Math.max(0, 1 - (p.age / 0.38) ** 2) * p.heightJump
         : 0;
-    contactClock(p);
+    contactClock(p, dt);
   }
   giveRoom(dt);
   if (phase === "feed") {
@@ -8109,7 +8162,7 @@ function openRoom(id, resume = false) {
       location.host +
       "/live/" +
       id +
-      "?v=11";
+      "?v=12";
     conn = resume
       ? new WebSocket(address, ["court-v5", "seat." + seat])
       : new WebSocket(address);
