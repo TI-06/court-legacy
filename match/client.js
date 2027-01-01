@@ -1889,9 +1889,16 @@ function track(t, keys) {
     );
   return out;
 }
+// The marker, manual guidance and the approach spline share one takeoff point.
+// Horizontal speed is preserved through the 400 ms between plant and contact.
+const hitOffset = 0.207,
+  hitDepth = 0.488,
+  takeoffSpeed = 0.91,
+  jumpTravel = takeoffSpeed * 0.4,
+  plantDepth = hitDepth + jumpTravel;
 function planRun(p) {
-  let lane = flight.to.x - p.s * 0.207,
-    depth = flight.to.z * p.s + 0.488;
+  let lane = flight.to.x - p.s * hitOffset,
+    depth = flight.to.z * p.s + hitDepth;
   let gap = cl(p.z * p.s - depth, 1.28, 2.4);
   p.contact = null;
   p.run = {
@@ -1905,7 +1912,7 @@ function planRun(p) {
     automatic: !controlled(p) || attackMode === 1,
     contact: flight.to.clone(),
     gap,
-    velocity: 0.91,
+    velocity: takeoffSpeed,
     yaw: p.yaw,
     inX: p.vx,
     inZ: p.vz,
@@ -1915,15 +1922,15 @@ function planRun(p) {
 }
 function limitApproach(p, plan) {
   const span = Math.max(0.02, plan.duration - 0.4),
-    dz = (plan.depth + 0.364) * p.s - p.z,
+    dz = (plan.depth + jumpTravel) * p.s - p.z,
     dx = plan.lane - p.x;
   const stride = Math.min(
     1,
     (span * 6.2) / Math.max(0.001, Math.hypot(dx, dz)),
   );
   plan.lane = p.x + dx * stride;
-  plan.depth = (p.z + dz * stride) * p.s - 0.364;
-  if (flight.back && plan.depth + 0.364 < 3.14) plan.footFault = true;
+  plan.depth = (p.z + dz * stride) * p.s - jumpTravel;
+  if (flight.back && plan.depth + jumpTravel < 3.14) plan.footFault = true;
   plan.inX = cl(p.vx, -4.8, 4.8);
   plan.inZ = cl(p.vz, -5.6, 5.6);
 }
@@ -1934,7 +1941,18 @@ function runStep(p, dt) {
     auto = plan.automatic;
   if (t > 0.74) {
     p.run = null;
-    p.vx = p.vz = 0;
+    if (!plan.recovering) p.vx = p.vz = 0;
+    return false;
+  }
+  // Once the knees have absorbed the landing, blend back into normal footwork.
+  // Preserve momentum when the upper-body follow-through finishes.
+  if (
+    t > 0.565 &&
+    (plan.recovering ||
+      (phase !== "point" && p !== actor && p !== guard && p !== second))
+  ) {
+    plan.recovering = true;
+    p.jump = 0;
     return false;
   }
   if (!auto) startAssist(p, plan, t);
@@ -1958,7 +1976,7 @@ function runStep(p, dt) {
       const offset = 0.062 * Math.min(1, span / 0.42) * Math.sin(pi * u) ** 2;
       p.x = mix(plan.fromX, X, f) + a * plan.inX + offset * sign;
       p.z =
-        mix(plan.fromZ, sign * (Z + 0.364), f) +
+        mix(plan.fromZ, sign * (Z + jumpTravel), f) +
         a * plan.inZ -
         b * forward * sign;
     } else {
@@ -3728,6 +3746,15 @@ function lift(s, p, q, u, quick, back = false) {
     : controlled(actor)
       ? 1.42
       : 1.215;
+  if (!back && controlled(actor) && control === 1 && attackMode === 0) {
+    // Leave a reaction beat on a long route. No movement without steering,
+    // and a poor approach can still miss. Both peers use simulation time.
+    const travel = dist(actor, x - hitOffset * s, z + plantDepth * s);
+    airTime = Math.max(
+      airTime,
+      Math.min(quick ? 1.25 : 1.56, 0.72 + travel / 6.14),
+    );
+  }
   if (!focus) airTime += 0.066 * dial(p, 3);
   if (!quick && has(p, 1)) {
     airTime += 0.33;
@@ -3738,7 +3765,7 @@ function lift(s, p, q, u, quick, back = false) {
     proc(p);
   }
   if (back) {
-    const travel = dist(actor, x - 0.207 * s, z + 0.852 * s);
+    const travel = dist(actor, x - hitOffset * s, z + plantDepth * s);
     airTime = Math.max(quick ? 1.21 : 1.51, travel / 5.18 + 0.49);
   }
   if (blockLab()) airTime = 1.68;
@@ -3765,7 +3792,7 @@ function controlled(p) {
 function receiverGoal(p) {
   if (p === guard) return { x: blockX, z: p.s * 0.63 };
   if (phase === "hit")
-    return { x: flight.to.x - 0.207 * p.s, z: flight.to.z + 0.66 * p.s };
+    return { x: flight.to.x - 0.207 * p.s, z: flight.to.z + plantDepth * p.s };
   return { x: p.tx, z: p.tz };
 }
 function drift(p, roam) {
@@ -3998,19 +4025,20 @@ function startAssist(p, plan, t) {
     return;
   const input = axes(p.s),
     x = plan.lane - p.x,
-    z = (plan.depth + 0.364) * p.s - p.z;
+    z = (plan.depth + jumpTravel) * p.s - p.z;
   let d = Math.hypot(x, z);
   if (input.x * x + input.z * z > 0.24 * d || d < 0.22) {
     if (flight.back && p.z * p.s < 3.14) return;
     const normal = Math.max(0.01, -0.4 - t);
-    if (d > normal * 6.14 + 0.06) return;
+    // The last fraction of a step may be short, within the contact tolerance.
+    if (d > normal * 6.14 + (control === 1 ? 0.23 : 0.06)) return;
     plan.automatic = true;
     plan.guided = true;
     plan.fromX = p.x;
     plan.fromZ = p.z;
     plan.duration = -t;
     plan.yaw = p.yaw;
-    plan.gap = Math.max(0.364, p.z * p.s - plan.depth);
+    plan.gap = Math.max(jumpTravel, p.z * p.s - plan.depth);
     limitApproach(p, plan);
   }
 }
@@ -4060,8 +4088,10 @@ function uiActions(ready, bat) {
           : "黄色でブロック　/　Space"
         : hint,
     );
-    $("sweet").style.right = 6 / dur + "%";
-    $("sweet").style.width = 19 / dur + "%";
+    if (!thumbMode()) {
+      $("sweet").style.right = 6 / dur + "%";
+      $("sweet").style.width = 19 / dur + "%";
+    }
   }
   if (phase === "dig" && flight.help && !duo && owner === me) {
     text("title", who(actor).name.split(" ")[0] + "がカバー中");
@@ -4074,7 +4104,8 @@ function uiActions(ready, bat) {
   const p = selected,
     a = who(p);
   text("playerName", a.name + "　/　" + tech[a.id][0]);
-  $("playerName").title = tech[a.id][1];
+  if ($("playerName").title !== tech[a.id][1])
+    $("playerName").title = tech[a.id][1];
   $("skillRead").hidden = clock >= until;
   if (clock < until) text("skillRead", highlight);
   if (practice) {
@@ -4084,9 +4115,7 @@ function uiActions(ready, bat) {
   }
   if (bat) {
     const active = actor.run?.automatic;
-    Array.from($("aimLane").children).forEach((el, i) =>
-      el.setAttribute("aria-pressed", !!aimed && course === i + 1),
-    );
+    if (!$("aimLane").hidden) pressed("aimLane", aimed ? course - 1 : -1);
     if (queue) {
       text(
         "title",
@@ -4100,8 +4129,11 @@ function uiActions(ready, bat) {
         controlled(actor) &&
         !active &&
         rem > 0.404 &&
-        dist(actor, flight.to.x - 0.207 * owner, flight.to.z + 0.66 * owner) >
-          0.55;
+        dist(
+          actor,
+          flight.to.x - hitOffset * owner,
+          flight.to.z + plantDepth * owner,
+        ) > 0.55;
       if (flight.back && rem > 0.44)
         text("title", "バックアタック　/　3m線の後ろから");
       else if (far)
@@ -4798,7 +4830,7 @@ function touched() {
   const moving = controlled(p) && !covering;
   let gap = moving
     ? phase === "hit"
-      ? dist(p, b.x - 0.207 * s, b.z + s * 0.488)
+      ? dist(p, b.x - hitOffset * s, b.z + s * hitDepth)
       : dist(p, p.tx, p.tz)
     : 0;
   if (moving) {
@@ -4840,7 +4872,10 @@ function touched() {
     const limit = (p.dive || cmd?.soft ? 0.67 : 0.51) + 0.055 * dial(p, 2);
     if (dist(p, p.tx, p.tz) > limit) miss = reach + 1;
   }
-  if (phase === "hit" && dist(p, b.x - 0.207 * s, b.z + 0.488 * s) > 0.32)
+  if (
+    phase === "hit" &&
+    dist(p, b.x - hitOffset * s, b.z + hitDepth * s) > 0.32
+  )
     miss = reach + 1;
   if (
     phase === "hit" &&
@@ -5051,19 +5086,13 @@ function tapAction(soft) {
   }
   play(soft);
 }
-function gestureCutoff(g) {
+function gestureCutoff(win) {
   // A held shot is sampled only once. Allow for the input pipeline in a room.
-  return g.win === shotWindow
-    ? online
-      ? 0.087
-      : 0.012
-    : online
-      ? 0.185
-      : 0.097;
+  return win === shotWindow ? (online ? 0.087 : 0.012) : online ? 0.185 : 0.097;
 }
 function commitTouch() {
   const g = strokeNow();
-  if (g?.hot && !g.done && rem <= gestureCutoff(g)) finishStroke(g);
+  if (g?.hot && !g.done && rem <= gestureCutoff(g.win)) finishStroke(g);
   if (!pendingTouch || paused || focus || inDraft) return;
   const w = timingWindow(me),
     intent = pendingForBall();
@@ -5071,7 +5100,9 @@ function commitTouch() {
     pendingTouch = null;
     return;
   }
-  if (rem > (g && !g.done && w === shotWindow ? gestureCutoff(g) : w.commit))
+  if (
+    rem > (g && !g.done && w === shotWindow ? gestureCutoff(g.win) : w.commit)
+  )
     return;
   pendingTouch = null;
   if (g) g.done = true;
@@ -5220,7 +5251,21 @@ function play(soft, s = 1, reserved = false, pressedAt = rem) {
       say("もう少し待とう", 0.33);
     return;
   }
-  if (queue && !upgrade) return;
+  if (queue && !upgrade) {
+    // An additional swipe may redirect a confirmed shot. Keep the first
+    // timing and shot type, and never restart the swing or score twice.
+    if (
+      w === shotWindow &&
+      !reserved &&
+      !queue.reserved &&
+      queue.soft === soft &&
+      aimed &&
+      (stepping || gestureMode())
+    ) {
+      queue.aim = aimAt(soft, s);
+    }
+    return;
+  }
   if (phase === "serve") {
     move = { ...aimAt(), meter: serveMeter };
     tip = soft;
@@ -5470,6 +5515,7 @@ function step(dt) {
     if (p === actor && phase === "dig" && queue?.soft)
       cap = has(p, 18) ? 9.22 : 8.2;
     cap *= 1 + 0.126 * dial(p, 5);
+    if (p.run?.recovering) cap *= smooth(0.565, 0.74, p.run.time);
     const relative = p.contact ? clock - p.contact.at : 5;
     if (p !== actor && p !== guard && p !== second && !roaming)
       cap *= p.role === "short" || p.role === "cover" ? 0.95 : 0.81;
@@ -6004,6 +6050,7 @@ function finishStroke(g) {
     tapAction(g.soft);
     return;
   }
+  if (g.redirect && !g.moved) return;
   if (g.hot) {
     pendingTouch = null;
     play(g.soft, me, false, g.at);
@@ -6026,7 +6073,13 @@ for (const id of ["action", "alt"]) {
       (online && (!$("curtain").hidden || !game || game.action))
     )
       return;
-    if (win && lockedAction(win) && !upgradeable(win)) return;
+    const redirect =
+      win === shotWindow &&
+      queue &&
+      !queue.reserved &&
+      queue.soft === soft &&
+      rem > gestureCutoff(win);
+    if (win && lockedAction(win) && !upgradeable(win) && !redirect) return;
     const g = (swipe = {
       id: e.pointerId,
       name: "stroke",
@@ -6047,6 +6100,7 @@ for (const id of ["action", "alt"]) {
       target: aimed,
       pick: passPick,
       course,
+      redirect,
       originalWall: wall?.choice,
     });
     el.setPointerCapture(e.pointerId);
@@ -6067,7 +6121,7 @@ for (const id of ["action", "alt"]) {
     if (!g.hot) tapAction(soft);
     else {
       pendingTouch = null;
-      if (rem <= gestureCutoff(g)) finishStroke(g);
+      if (rem <= gestureCutoff(g.win)) finishStroke(g);
     }
   };
   el.onpointermove = (e) => {
@@ -6103,10 +6157,23 @@ function gestureHud(ready, can, bat, blocking) {
       !paused &&
       !inDraft &&
       (ready || (can && phase !== "dig")) &&
-      (!queue || queue.reserved) &&
-      !defense;
-  guide.hidden = !active;
-  if (!active) return;
+      (!queue || queue.reserved || (bat && rem > gestureCutoff(shotWindow))) &&
+      (!blocking || !defense);
+  if (guide.hidden === active) guide.hidden = !active;
+  if (!active) {
+    if (bat && gestureMode() && queue && !queue.reserved) {
+      const x = queue.aim.x;
+      text(
+        "sub",
+        Math.abs(x) < 1.2
+          ? "中央"
+          : x * (flight.to.x || me) > 0
+            ? labels[1]
+            : labels[2],
+      );
+    }
+    return;
+  }
   const g = strokeNow();
   let hint = "";
   if (ready) {
@@ -6141,22 +6208,25 @@ function gestureHud(ready, can, bat, blocking) {
         n[passPick - 1] + "へ" + (pendingForBall() || g ? "　予約中" : ""),
       );
   } else if (bat) {
-    hint = high
-      ? "← 左　右 →　長く引くと深く"
-      : "↑ 奥側　↓ 手前側　長く引くと深く";
-    if (g?.moved && aimed && !g.done) {
+    // The sign of court X is the same on both clients. The attacking
+    // wing changes which thumb direction is down the line.
+    const lineFirst = (flight.to.x || me) < 0;
+    const first = labels[lineFirst ? 1 : 2],
+      last = labels[lineFirst ? 2 : 1];
+    hint = (high ? "← " : "↑ ") + first + (high ? "　→ " : "　↓ ") + last;
+    const editing = g && !g.done;
+    const target = editing ? aimed : queue?.aim || aimed;
+    if (target && (editing || pendingForBall() || queue)) {
       const lane =
-        Math.abs(aimed.x) < 1.2
-          ? "中央"
-          : aimed.x * flight.to.x > 0
-            ? "ストレート"
-            : "クロス";
-      text(
-        "title",
-        outMargin(aimed.x, aimed.z) > 0
-          ? "ラインの外"
-          : (g.soft ? "フェイント" : "スパイク") + "　" + lane,
-      );
+        Math.abs(target.x) < 1.2 ? "中央" : target.x < 0 ? first : last;
+      const outside = outMargin(target.x, target.z) > 0;
+      const shot = (editing ? g.soft : (queue || pendingForBall())?.soft)
+        ? "フェイント"
+        : "スパイク";
+      if (outside) text("title", "ラインの外");
+      else if (editing) text("title", shot + "　" + lane);
+      else if (!queue || queue.reserved) text("title", lane + "　予約中");
+      else text("sub", lane + "　/　同じボタンで変更");
     }
   }
   if (guide.textContent !== hint) guide.textContent = hint;
@@ -6324,15 +6394,13 @@ function thumbUI(ready, can, bat, blocking) {
   } else if (can && phase === "dig" && !queue) {
     text("sub", rem <= 0.32 ? "今だ！" : "左手で円へ　右手でレシーブ");
   }
-  $("action").classList.toggle(
-    "now",
-    !!(ready
-      ? serveMeter > 0.79 && serveMeter < 0.9
-      : can && !queue && !defense && rem <= 0.29 && rem > 0.053),
-  );
   const win = timingWindow(me);
   if (win) timingHud(win);
   else {
+    $("action").classList.toggle(
+      "now",
+      !!ready && serveMeter > 0.79 && serveMeter < 0.9,
+    );
     $("action").classList.remove("booked");
     $("alt").classList.remove("booked", "now");
   }
@@ -6549,11 +6617,18 @@ onresize = () => {
   if (paused) render();
 };
 freshDisplay();
+// The base HUD, timing and touch hints can each refine a label in one frame.
+// Commit only the final text to avoid invalidating layout on every overlay.
+const hudLabels = ["title", "sub", "actT", "altT"];
+const stagedLabels = Object.create(null);
+let writingHud = false;
 const text = (id, t) => {
-  if ($(id).textContent !== t) $(id).textContent = t;
+  if (writingHud && hudLabels.includes(id)) stagedLabels[id] = t;
+  else if ($(id).textContent !== t) $(id).textContent = t;
 };
 const playerMarker = V();
 function render() {
+  writingHud = true;
   if (!focus && !online) {
     const label = countNow() + " vs " + countNow();
     text("size", label);
@@ -6937,8 +7012,10 @@ function render() {
     text("sub", owner === me ? "次はトス" : "守備に備えよう");
     text("altT", "—");
   }
-  $("sweet").style.right = (ready ? 10 : 11.9 / dur) + "%";
-  $("sweet").style.width = (ready ? 11 : 8.8 / dur) + "%";
+  if (!thumbMode() || focus || inDraft || !timingWindow(me)) {
+    $("sweet").style.right = (ready ? 10 : 11.9 / dur) + "%";
+    $("sweet").style.width = (ready ? 11 : 8.8 / dur) + "%";
+  }
   $("bar").hidden = !(ready || can);
   $("tick").style.left = 100 * (ready ? serveMeter : 1 - rem / dur) + "%";
   $("good").style.width = ready ? "32%" : Math.min(100, 44 / dur) + "%";
@@ -6953,6 +7030,11 @@ function render() {
   uiActions(ready, bat);
   thumbUI(ready, can, bat, blocking);
   gestureHud(ready, can, bat, blocking);
+  writingHud = false;
+  for (const id of hudLabels) {
+    if (stagedLabels[id] !== undefined) text(id, stagedLabels[id]);
+    stagedLabels[id] = undefined;
+  }
   gpu.render(scene, cam);
   effects();
 }
@@ -7833,7 +7915,7 @@ function openRoom(id, resume = false) {
       location.host +
       "/live/" +
       id +
-      "?v=9";
+      "?v=10";
     conn = resume
       ? new WebSocket(address, ["court-v5", "seat." + seat])
       : new WebSocket(address);

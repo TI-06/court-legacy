@@ -621,6 +621,26 @@ window.swipeLab = () => {
     queue?.q === 1 && !queue.reserved && queue.aim.x > 0,
     "keeps aim and hot press",
   );
+
+  const firstTiming = queue.timing;
+  rem = 0.146;
+  emit("down");
+  emit("move", 0, -33);
+  emit("cancel");
+  ok(queue.aim.x > 0 && aimed.x > 0, "lost capture preserves first shot");
+  emit("down");
+  emit("up", 0, -33);
+  ok(
+    queue.aim.x < 0 && queue.timing === firstTiming && queue.q === 1,
+    "retarget without regrading",
+  );
+  emit("down", 0, 0, $("alt"));
+  emit("up", 0, 36, $("alt"));
+  ok(!queue.soft && queue.aim.x < 0, "no accidental tip after confirmed spike");
+  rem = 0.009;
+  emit("down");
+  emit("up", 0, 30);
+  ok(queue.aim.x < 0, "direction stays locked at contact");
   hit();
   emit("down");
   emit("move", 0, 32);
@@ -789,9 +809,88 @@ window.courseLab = () => {
             queue.aim.z * role < 0,
           "delayed spike " + role + " " + at,
         );
+        if (at === 0.366) {
+          const timing = queue.timing;
+          fire("down");
+          fire("up", -sign * 34);
+          const changed = frame();
+          const other = [0, 0, 0, 0, 0, 0, 0, 0, stage, 0, 0];
+          stepping = true;
+          runBoth(...(role === 1 ? [changed, other] : [other, changed]));
+          stepping = false;
+          check(
+            queue.aim.x * sign < -2.8 &&
+              queue.timing === timing &&
+              queue.q === 1,
+            "online direction-only edit",
+          );
+        }
         delayed++;
       }
     }
   }
   return { local: local.length, delayed };
+};
+
+window.approachLab = () => {
+  selectControls("swipe");
+  $("lobby").hidden = true;
+  inDraft = paused = training = stop = high = false;
+  four = true;
+  server = 1;
+  control = 1;
+  attackMode = 0;
+  const changes = new MutationObserver(() => {});
+  for (const id of ["title", "sub", "actT", "altT"])
+    changes.observe($(id), { childList: true });
+  const stable = () => {
+    render();
+    changes.takeRecords();
+    render();
+    if (changes.takeRecords().length)
+      throw Error("HUD changed without a simulation step");
+  };
+  setup();
+  step(0.01);
+  stable();
+  for (const direction of [-1, 1]) {
+    for (const input of [-1, 0, 1]) {
+      setup();
+      ball.position.set(0.5, 2.1, 1.3);
+      const p = at(1, direction === 1 ? 2 : 0);
+      p.x = p.hx;
+      p.z = 5.75;
+      lift(1, at(1, 1), 1, direction * 0.82, true);
+      stick = { x: 0, z: 0 };
+      step(0.0076);
+      const target = receiverGoal(p);
+      if (
+        Math.abs(target.z - p.run.depth - 0.364) > 0.001 ||
+        Math.abs(target.x - p.run.lane) > 0.001
+      )
+        throw Error("plant marker mismatch");
+      if (input === 0) {
+        stable();
+        const hint = $("gestureGuide").textContent;
+        if (!hint.startsWith(direction < 0 ? "↑ ストレート" : "↑ クロス"))
+          throw Error(hint);
+      }
+      let t = 0.01;
+      while (rem > 0.4) {
+        if (t > 0.38) {
+          const len = dist(p, target.x, target.z) || 1;
+          stick = {
+            x: (input * (p.z - target.z)) / len,
+            z: (input * (target.x - p.x)) / len,
+          };
+        }
+        step(0.0076 * rallyRate());
+        t += 0.01;
+      }
+      if (!!p.run?.guided !== (input === 1))
+        throw Error("incorrect assist " + direction + " / " + input);
+    }
+  }
+  changes.disconnect();
+  return "two wings, late steering, neutral, wrong way and stable HUD";
 };
