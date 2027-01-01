@@ -4,7 +4,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/live/version")
-      return Response.json({ game: "court-legacy", version: 12, team: 4 });
+      return Response.json({ game: "court-legacy", version: 13, team: 4 });
     if (!/^\/live\/(create|[1-9]\d{5})$/.test(url.pathname))
       return fail(404, "Not found");
     if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket")
@@ -22,7 +22,7 @@ export default {
       ?.slice(5);
     if (resume && (!key || create)) return fail(400, "Missing seat");
     const version = Number(url.searchParams.get("v") || 1);
-    if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(version))
+    if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(version))
       return fail(409, "Version mismatch");
     for (let i = 0; i < 5; i++) {
       const num = create

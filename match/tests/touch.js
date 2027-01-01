@@ -546,7 +546,8 @@ window.swipeLab = () => {
     rem = 0.189;
     commitTouch();
   };
-  ok(gestureMode(), "fresh profile defaults to swipe");
+  selectControls("swipe", false);
+  ok(gestureMode(), "swipe selected");
   render();
   ok($("serveLane").hidden, "no overlap with buttons");
   emit("down");
@@ -672,7 +673,9 @@ window.swipeLab = () => {
   );
   $("toggleControls").click();
   render();
-  ok(gestureMode() && $("serveLane").hidden, "swipe restored");
+  ok(dualMode() && $("serveLane").hidden, "dual restored");
+  $("toggleControls").click();
+  ok(inputMode === "swipe", "swipe restored");
   return { checks, order };
 };
 
@@ -1108,4 +1111,102 @@ window.rallyLab = () => {
     Math.random = save;
   }
   return { head, wrist };
+};
+
+window.dualLab = () => {
+  const check = (ok, why) => { if (!ok) throw Error(why); };
+  $("lobby").hidden = true;
+  inDraft = paused = training = online = duo = stop = high = false;
+  four = true;
+  server = me = 1;
+  setup();
+  render();
+  check(dualMode() && zone.offsetWidth && !$("action").offsetWidth, "dual default");
+  zone.setPointerCapture = () => {};
+  function emit(kind, dx = 0, dy = 0, id = 7) {
+    zone.dispatchEvent(new PointerEvent("pointer" + kind, {
+      pointerType:"touch", pointerId:id, clientX:610+dx, clientY:245+dy, cancelable:true,
+    }));
+  }
+  function hit(s = 1, time = 0.225) {
+    server = s;
+    setup();
+    owner = s;
+    ball.position.set(0.5*s,2.1,1.3*s);
+    lift(s, at(s,1), 1, -0.82, false);
+    rem = time;
+    flight.t = dur-rem;
+  }
+  emit("down");
+  emit("up");
+  check(phase === "throw" && tip, "one tap serve");
+  setup();
+  emit("down");
+  for (let i=0;i<145;i++) {
+    emit("move", 10, i%2 ? 40 : 41);
+    step(0.01);
+  }
+  emit("up", 10, 41);
+  check(phase === "throw" && !tip && move.meter > 0.74, "steering reset meter");
+  hit();
+  emit("down");
+  emit("move",0,16);
+  check(strokeNow().soft && !queue, "premature action");
+  emit("move",0,24);
+  check(strokeNow().soft, "threshold jitter");
+  emit("move",0,-41);
+  emit("up",0,12,9);
+  check(strokeNow() && !queue, "wrong pointer");
+  emit("up",0,-41);
+  check(queue && !queue.soft && queue.aim.x < -3 && queue.q > .99, "release shot");
+  hit();
+  emit("down");
+  emit("up",0,16);
+  check(queue.soft && Math.abs(queue.aim.z)<4, "tip depth");
+  hit();
+  emit("down");
+  emit("move",0,40);
+  emit("cancel");
+  check(!queue && !pendingTouch && !aimed, "cancelled stroke");
+  hit(1,0.64);
+  emit("down");
+  emit("up",0,-38);
+  check(pendingForBall() && !queue, "early release");
+  rem = 0.19;
+  commitTouch();
+  check(queue.reserved && queue.aim.x < -3,"reserved shot");
+  hit();
+  emit("down");
+  emit("move",0,37);
+  rem = 0.12;
+  commitTouch();
+  check(queue.reserved && queue.aim.x > 3,"hold assist");
+  hit();
+  emit("up",0,-18);
+  check(!queue, "input leaked to next player");
+  hit(-1);
+  emit("down");
+  emit("move",0,-18);
+  check(wall.choice===1, "line");
+  emit("up",0,55);
+  check(wall.choice===2 && defense.soft, "wide cross");
+  for (const s of [1,-1]) {
+    me = s;
+    beginMatch([[5,7,0,18],[17,13,6,16]]);
+    clearInterval(pump);
+    game.tick = game.sent = 60;
+    $("curtain").hidden = true;
+    for (const d of [-40,16]) {
+      hit(s);
+      emit("down");
+      emit("up",0,d);
+      const sent = frame(), zero = [0,0,0,0,0,0,0,0,stage,0,0];
+      stepping = true;
+      for (let i=0;i<15;i++) step(0.0076*rallyRate());
+      runBoth(...(s===1?[sent,zero]:[zero,sent]));
+      stepping = false;
+      check(queue && queue.soft===(d===16) && queue.aim.x*d>0 && queue.aim.z*s<0,"delayed room shot");
+    }
+  }
+  return "serve, direction, force, cancel, hold, early release, block, both room seats";
 };

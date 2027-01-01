@@ -5321,6 +5321,8 @@ function gestureCutoff(win) {
 }
 function commitTouch() {
   const g = strokeNow();
+  if (g?.dual && !g.serve && !paused && !stop && !inDraft &&
+      rem <= (online ? 0.19 : 0.125)) releaseRight(g, true);
   if (g?.hot && !g.done && rem <= gestureCutoff(g.win)) finishStroke(g);
   if (!pendingTouch || paused || focus || inDraft) return;
   const w = timingWindow(me),
@@ -5985,6 +5987,7 @@ function pause(v) {
   if (online && v) return;
   paused = v;
   if (v) $("gestureGuide").hidden = true;
+  if (swipe?.dual) cancelRight();
   swipe = null;
   text("approach", "操作　" + modes[attackMode]);
   $("servePractice").hidden = duo;
@@ -6096,6 +6099,7 @@ $("camera").onclick = () => {
   say(high ? "背後視点　3D" : "横視点　2.5D", 0.8);
 };
 function pick(e) {
+  if (dualMode()) return;
   if (
     focus ||
     paused ||
@@ -6195,14 +6199,17 @@ for (let el of [$("stick"), $("padZone")]) {
 }
 // A gesture belongs to one flight only. Neither movement nor a held finger may
 // choose a course for the next player after an automatic switch.
-let inputMode = "swipe";
+let inputMode = "dual";
 try {
-  if (localStorage.getItem("court.controls") === "buttons")
-    inputMode = "buttons";
+  const stored = localStorage.getItem("court.controls");
+  if (stored === "buttons" || stored === "swipe") inputMode = stored;
 } catch {}
-const gestureMode = () => inputMode === "swipe" && thumbMode() && !focus;
+const dualMode = () => inputMode === "dual" && thumbMode() && !focus;
+const gestureMode = () => inputMode !== "buttons" && thumbMode() && !focus;
 function selectControls(value, save = true) {
+  cancelRight();
   inputMode = value;
+  document.body.classList.toggle("dualInput", value === "dual");
   document.body.classList.toggle("swipeInput", value === "swipe");
   swipe = null;
   resetStick();
@@ -6210,12 +6217,15 @@ function selectControls(value, save = true) {
     b.setAttribute("aria-pressed", String(b.dataset.control === value));
   text(
     "toggleControls",
-    value === "swipe"
+    value === "dual" ? "操作　左右スティック　→　スワイプに変更" : value === "swipe"
       ? "操作　スワイプ　→　ボタンに変更"
-      : "操作　ボタン　→　スワイプに変更",
+      : "操作　ボタン　→　左右スティックに変更",
   );
+  $("defenseHelp").textContent = value === "dual"
+    ? "レシーブはタップ、遠い球は深く倒す。ブロックは上でストレート、下でクロス。"
+    : "レシーブを先に押して円へ移動。遠い球はダイブ。ブロックの逆側は味方がカバー。";
   $("rightHelp").textContent =
-    value === "swipe"
+    value === "dual" ? "右半分で狙い、黄色で離す。浅くフェイント、深く強打。トスは上下で選択、横でバック。深く倒すと速攻。" : value === "swipe"
       ? "大ボタンを押して滑らせる。早押しで予約、黄色で再タップ。小ボタンで特殊技。"
       : "コースを選んで大ボタン。早押しで予約、黄色で再タップ。";
   if (save)
@@ -6226,7 +6236,136 @@ function selectControls(value, save = true) {
 for (const b of document.querySelectorAll("[data-control]"))
   b.onclick = () => selectControls(b.dataset.control);
 $("toggleControls").onclick = () =>
-  selectControls(inputMode === "swipe" ? "buttons" : "swipe");
+  selectControls(inputMode === "dual" ? "swipe" : inputMode === "swipe" ? "buttons" : "dual");
+
+// The right thumb owns one ball. Reuse the existing aim, buffering and packet format.
+const zone = $("aimZone"), ring = $("aimStick"), nub = $("aimKnob");
+function centerRight() {
+  ring.classList.remove("tracking", "light");
+  ring.style.removeProperty("left");
+  ring.style.removeProperty("top");
+  nub.style.transform = "";
+}
+function moveRight(e, g) {
+  const dx = e.clientX - g.x, dy = e.clientY - g.y;
+  const distance = Math.hypot(dx, dy), r = g.radius;
+  const force = distance / r;
+  const gain = Math.min(1, r / Math.max(1, distance));
+  nub.style.transform = "translate(" + dx * gain + "px," + dy * gain + "px)";
+  // Separate entry and exit thresholds so a rolling thumb cannot flicker.
+  if (g.serve || g.win === shotWindow) {
+    const across = high ? dx : dy;
+    const forward = high ? -dy : dx;
+    g.soft = g.serve ? force < (g.soft ? 0.67 : 0.52)
+      : distance > (g.soft ? 5 : 9) && force < (g.soft ? 0.65 : 0.51);
+    const tip = g.soft && !g.serve;
+    const reach = tip ? 0.49 : 1;
+    const x = cl(across / (r * reach), -1.15, 1.15) * (tip ? 3.55 : 4.08);
+    const z = (tip ? 2.67 : 6.48) +
+      cl(forward / (r * reach), -1.15, 1.15) * (tip ? 1.16 : 2.42);
+    aimed = { x: distance < 6 ? 0 : x, z: -me * z };
+    course = servePick = 0;
+  } else {
+    g.soft = force > (g.soft ? 0.78 : 0.93);
+    if (g.win === setWindow && distance > 7)
+      passPick = fourGame() && Math.abs(dx) > Math.abs(dy)*1.25 ? 3 : dy < 0 ? 1 : 2;
+    if (g.win === wallWindow && Math.abs(dy) > 7) {
+      const lane = dy < 0 ? 1 : 2;
+      if (g.lane !== lane) chooseLane(lane, me);
+      g.lane = lane;
+    }
+  }
+  ring.classList.toggle("light", g.soft);
+}
+function releaseRight(g, assisted = false) {
+  swipe = null;
+  centerRight();
+  if (g.serve) {
+    // A quick release is a safe serve. Holding and steering never resets the gauge.
+    tapAction(g.soft || serveElapsed < 0.28);
+  } else if (assisted) {
+    pendingTouch = null;
+    play(g.soft, me, true);
+  } else tapAction(g.soft);
+}
+function cancelRight() {
+  const g = strokeNow();
+  if (g?.dual) {
+    aimed = g.target;
+    passPick = g.pick;
+    course = g.course;
+    pendingTouch = g.previous;
+    if (g.serve) resetServeGauge();
+    if (g.originalWall && g.lane) chooseLane(g.originalWall, me);
+  }
+  if (swipe?.dual) swipe = null;
+  centerRight();
+}
+zone.onpointerdown = e => {
+  const win = timingWindow(me), serve = phase === "serve" && owner === me;
+  if (!dualMode() || paused || stop || inDraft || swipe || (!serve && !win) ||
+      (online && (!game || game.tick < 60 || game.action || !$("curtain").hidden)) ||
+      (win && lockedAction(win) && !upgradeable(win))) return;
+  e.preventDefault();
+  zone.setPointerCapture(e.pointerId);
+  const g = swipe = {
+    dual: true, name: "stroke", id: e.pointerId, phase, owner, flight, serve, win,
+    x: e.clientX, y: e.clientY, radius: cl(innerHeight * 0.112, 37, 51),
+    soft: serve, previous: pendingTouch, target: aimed, pick: passPick,
+    course, originalWall: wall?.choice,
+  };
+  pendingTouch = null;
+  if (serve) resetServeGauge();
+  if (win === setWindow && !passPick) passPick = 1;
+  ring.style.left = g.x + "px";
+  ring.style.top = g.y + "px";
+  ring.classList.add("tracking");
+  moveRight(e, g);
+};
+zone.onpointermove = e => {
+  const g = strokeNow();
+  if (g?.dual && g.id === e.pointerId) moveRight(e, g);
+};
+zone.onpointerup = zone.onpointercancel = zone.onlostpointercapture = e => {
+  if (!swipe?.dual || e.pointerId !== swipe.id) return;
+  const g = strokeNow();
+  if (!g || e.type !== "pointerup" || paused || stop || inDraft) return cancelRight();
+  moveRight(e, g);
+  releaseRight(g);
+};
+function rightHud(ready, can, bat, blocking) {
+  const g = strokeNow();
+  if (!g && ring.classList.contains("tracking")) cancelRight();
+  const win = timingWindow(me);
+  const live = !paused && !stop && !inDraft && (ready || (can && win));
+  const locked = win && lockedAction(win) && !upgradeable(win);
+  const active = live && !locked;
+  ring.classList.toggle("waiting", !active);
+  const hot = active && (ready ? serveMeter >= 0.74 && serveMeter <= 0.905 :
+    rem <= bounds(win).open && rem >= bounds(win).close);
+  ring.classList.toggle("hot", !!hot);
+  if (!active) {
+    if (locked && live) text("sub", "入力済み");
+    return;
+  }
+  const pending = pendingForBall();
+  const soft = g ? g.soft : pending?.soft;
+  let label = ready ? (g ? soft ? "安全サーブ" : "強打サーブ" : "右側に触れて狙う")
+    : soft ? win.soft : win.normal;
+  if (bat && aimed) label += "　" + (Math.abs(aimed.x)<1.1 ? "中央" :
+    labels[aimed.x * (flight.to.x || me) > 0 ? 1 : 2]);
+  if (blocking && (g?.lane || wall?.choice)) label += "　" + labels[g?.lane || wall.choice];
+  if (win === setWindow && passPick) label += "　" + setOptions()[passPick-1];
+  if ((ready || bat) && aimed && outMargin(aimed.x,aimed.z)>0) label = "ラインの外";
+  const hint = ready ? "浅く安全　深く強打" : bat ? "浅くフェイント　深く強打" :
+    blocking ? "↑ ストレート　↓ クロス" :
+    win === setWindow ? (fourGame() ? "上下で選択　横でバック" : "上下で打ち手を選択") :
+    "タップで拾う　深くダイブ";
+  text("title", label);
+  text("sub", g ? hot ? "今、離す！" :
+    ready && soft ? "離して安全サーブ" : win === setWindow ? "深く倒すと速攻" :
+    blocking ? "深く倒すとワイド" : bat ? (high ? "左右で狙い、黄色で離す" : "上下で狙い、黄色で離す") : "黄色で離す" : pending ? "予約済み" : hint);
+}
 
 function strokeNow() {
   return swipe?.name === "stroke" &&
@@ -6395,6 +6534,10 @@ for (const id of ["action", "alt"]) {
 }
 let courtAim = false;
 function gestureHud(ready, can, bat, blocking) {
+  if (dualMode()) {
+    $("gestureGuide").hidden = true;
+    return rightHud(ready, can, bat, blocking);
+  }
   const guide = $("gestureGuide"),
     active =
       gestureMode() &&
@@ -6729,6 +6872,7 @@ onkeydown = (e) => {
 };
 onkeyup = (e) => (key[e.code] = false);
 onblur = () => {
+  if (swipe?.dual) cancelRight();
   swipe = null;
   resetStick();
   if (inDraft) return;
@@ -6851,6 +6995,7 @@ let landscape = innerWidth / innerHeight > 1.1;
 onresize = () => {
   let next = innerWidth / innerHeight > 1.1;
   if (next !== landscape) {
+    if (swipe?.dual) cancelRight();
     swipe = null;
     resetStick();
     landscape = next;
@@ -8162,7 +8307,7 @@ function openRoom(id, resume = false) {
       location.host +
       "/live/" +
       id +
-      "?v=12";
+      "?v=13";
     conn = resume
       ? new WebSocket(address, ["court-v5", "seat." + seat])
       : new WebSocket(address);

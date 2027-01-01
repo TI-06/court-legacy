@@ -475,12 +475,30 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 #flash.finish{font-style:normal;text-shadow:0 2px 1px #08142e;color:#fff4bc;background:linear-gradient(102deg,#09243d00,#051a34ec 12% 88%,#09243d00);padding:.18em 1.3em;border-bottom:2px solid #ffcf55;letter-spacing:.035em;top:14%;font-size:clamp(15px,min(3vw,5dvh),28px)}
 @media(prefers-reduced-motion:no-preference){#flash.finish{animation:killIn .22s ease-out both}}
 @keyframes killIn{from{transform:translateX(-57%) skewX(-14deg) scale(.84);opacity:.2}65%{transform:translateX(-49%) skewX(-9deg) scale(1.045)}to{transform:translateX(-50%) skewX(-9deg)}}
+#choices #controls{grid-template-columns:auto 1.45fr 1fr .88fr;gap:2px}
+#choices #controls button{font-size:clamp(10px,1.42vw,15px);white-space:nowrap;letter-spacing:0;padding:0 2px}
+#controls span{padding:0 .35em}
+#aimZone,#aimStick{display:none}
+.touchUI.dualInput:not(.film):not(.duo) :is(#action,#alt){display:none!important}
+.touchUI.dualInput:not(.film):not(.duo) #aimZone{display:block;position:fixed;inset:0 0 0 50%;touch-action:none;z-index:3}
+.touchUI.dualInput nav,.touchUI.dualInput :is(#lessons,#variants){z-index:8}
+.touchUI.dualInput:not(.film):not(.duo) #aimStick{display:grid;place-items:center;pointer-events:none;position:fixed;right:var(--east,4%);bottom:var(--floor,5%);width:clamp(104px,30dvh,138px);aspect-ratio:1;z-index:4;color:#fff2cb;border:2px solid currentColor;border-radius:50%;background:radial-gradient(circle,#ffcf5b22 0 45%,#ffdb835e 46% 47%,#0e294578 48%);box-shadow:inset 0 0 18px #0a1b38aa}
+#aimStick.tracking{transform:translate(-50%,-50%)}
+#aimStick.waiting{opacity:.38}
+#aimStick #aimKnob{width:42%;aspect-ratio:1;border-radius:50%;border:2px solid #fff9;background:linear-gradient(140deg,#fff5bc,#ffae37e0);box-shadow:0 2px 6px #06142e70}
+#aimStick.light #aimKnob{background:linear-gradient(140deg,#d7fffe,#18cdc4)}
+#aimStick.hot{outline:3px solid #ffcf29;outline-offset:3px}
+#aimStick:before,#aimStick:after{content:"";position:absolute;top:7%;border:5px solid transparent;border-bottom:7px solid currentColor}
+#aimStick:after{top:auto;bottom:7%;transform:rotate(180deg)}
+@media(orientation:landscape){.touchUI.dualInput #hud{left:50%;width:min(44vw,315px)}}
+@media(orientation:portrait){#aimStick{max-width:30vw}}
 </style>
 <canvas id="court"></canvas><canvas id="effects" style="position:fixed;inset:0;pointer-events:none"></canvas><div class="v"></div>
 <div id="score"><small id="mode">CPU MATCH　 /　5点先取</small><span>青凪<i id="s1">●</i></span><b id="a">0</b><span class="red">暁星<i id="s2"></i></span><b id="b">0</b></div>
 <nav><button id="quit" hidden>退出</button><button id="size" title="人数を切り替える">4 vs 4</button><button id="form">フォーム</button><button id="practice">攻撃練習</button><button id="duo">2人対戦</button><button id="camera" aria-label="視点切替"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-4v12l-6-4Z"/></svg></button><button id="pause" aria-label="一時停止・操作方法"><svg viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14M16 5v14"/></svg></button></nav>
 <div id="opp" hidden>2P</div><div id="p2hint"></div><div id="marker">1P</div><div id="flash"></div>
 <div id="hud"><div id="title"></div><div id="bar"><div id="good"></div><div id="sweet"></div><div id="tick"></div></div><div id="sub"></div></div>
+<div id="aimZone"></div><div id="aimStick" aria-hidden="true"><div id="aimKnob"></div></div>
 <div id="padZone" hidden></div><div id="stick"><div id="knob"></div></div>
 <div id="gestureGuide" hidden></div><button id="alt"><span id="altT"></span><kbd>SHIFT</kbd></button><button id="action"><span id="actT"></span><kbd>SPACE</kbd></button>
 <div hidden id="filmTop">
@@ -503,7 +521,7 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 <div id="lobby">
  <div class="poster"><div class="badge">4 ON 4　 /　 VOLLEYBALL</div><h1>COURT<br><em>LEGACY</em></h1></div>
  <div id="choices">
-  <div id="controls" role="group" aria-label="右手の操作"><span>操作</span><button data-control="swipe" type="button">スワイプ</button><button data-control="buttons" type="button">ボタン</button></div>
+  <div id="controls" role="group" aria-label="右手の操作"><span>操作</span><button data-control="dual" type="button">左右スティック</button><button data-control="swipe" type="button">スワイプ</button><button data-control="buttons" type="button">ボタン</button></div>
   <div id="picture" role="group" aria-label="試合の画質"><span>画質</span><button data-grade="high" type="button">高画質</button><button data-grade="auto" type="button">自動</button><button data-grade="light" type="button">軽量</button></div>
   <button id="cpuGame">CPUと対戦 <span>▶</span></button>
   <button id="make">ルームを作る <span>＋</span></button>
@@ -535,11 +553,11 @@ nav #size{min-width:70px;width:auto;border:1px solid #90ffed;border-radius:25px;
 <div id="modal" hidden><section><small>COURT LEGACY　/　LIVE</small><h2 id="heading">タイムアウト</h2><div id="touchHelp">
 <div><b>左親指</b>　移動。助走は円へひと押し。</div>
 <div><b>右親指</b>　<span id="rightHelp"></span></div>
-<div><b>守備</b>　レシーブを先に押して円へ移動。遠い球はダイブ。ブロックの逆側は味方がカバー。</div>
+<div><b>守備</b>　<span id="defenseHelp"></span></div>
 </div><p id="guide">相手のトス中に 1 でストレート、2 でクロスを塞ぎ、黄色で Space。空いた側は味方が守ります。</p>
 <p>移動　スティック / WASD / 矢印<br>プレー　大ボタン / Space　　特殊　小ボタン / Shift<br>視点　カメラ / C　　照準を解除　R</p>
 <p>足元の円まで自分で移動。緑の範囲で押し、黄色を狙おう。スパイクは1・2・3か画面のボタンで先にコースを予約。2Pはテンキー。相手コートをタップすると照準を固定できます。ライン外は赤、ネットにかかりやすいコースはオレンジです。</p>
 <p>特殊ボタンで安全なサーブ、ダイブ、速攻、フェイント、ワイドブロック。跳ね返りは味方が自動カバーします。</p>
 <button id="toggleControls"></button><div class="twos"><button id="swap">4人制で最初から</button><button id="servePractice">サーブ練習を開始</button></div><div class="twos"><button id="editTeam">選手を選び直す</button><button id="approach">助走　助走補助</button></div><button id="resume">試合に戻る</button><div class="twos"><button id="speed">試合速度　ゆっくり</button><button id="difficulty">CPU　標準</button><button id="sound">効果音　ON</button><button id="assist">移動補助　弱</button></div><div class="twos"><button id="reset">最初からやり直す</button><button id="homeCpu">タイトルへ戻る</button></div></section></div>
 <div id="error" hidden>描画を開始できませんでした。ブラウザを更新してください。</div>
-<script src="/match.js?v=12"></script></html>
+<script src="/match.js?v=13"></script></html>
